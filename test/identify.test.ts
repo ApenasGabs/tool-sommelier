@@ -83,3 +83,47 @@ describe('identify by name', () => {
     expect(renderText(result)).toContain('⚙️ Como funciona\nVocê faz deploy na Cloudflare.');
   });
 });
+
+describe('name hit selection', () => {
+  const ghWith = (readmes: Record<string, string | null>, repos: Record<string, { owner: string; name: string; stars: number }[]>): GitHubClient => ({
+    getRepo: async (ref) => makeRepo({ fullName: `${ref.owner}/${ref.name}` }),
+    getReadme: async (ref) => readmes[`${ref.owner}/${ref.name}`] ?? null,
+    searchRepos: async (term) => repos[term.toLowerCase()] ?? [],
+  });
+
+  const caption = (text: string) => async (file: string, args: string[]): Promise<string> => {
+    if (args.includes('--dump-json')) return JSON.stringify({ description: text, channel: 'someone' });
+    throw new Error('no video in this test');
+  };
+
+  it('drops components mentioned inside a confirmed tool README', async () => {
+    const mailflareReadme = `${READMES['hieunc229/mailflare']}\nSend mail with Resend or Amazon SES.`;
+    const gh = ghWith(
+      { 'hieunc229/mailflare': mailflareReadme, 'resend/resend': 'Resend is the email API for developers: calendar drive booking google workspace cloudflare domain' },
+      { mailflare: [{ owner: 'hieunc229', name: 'mailflare', stars: 8078 }], resend: [{ owner: 'resend', name: 'resend', stars: 500 }] },
+    );
+    const result = await evaluateUrl('https://www.instagram.com/reel/AbCdE123/', {
+      github: gh,
+      exec: caption(`${CAPTION} Envio pelo Resend, conhece o Resend? Google Workspace, calendar, drive, booking, domínio Cloudflare.`),
+      now: () => NOW,
+    });
+    expect(result.tools.map((t) => t.repo.fullName)).toEqual(['hieunc229/mailflare']);
+  });
+
+  it('without READMEs returns at most one strongly cited guess', async () => {
+    const gh = ghWith(
+      {},
+      {
+        mailflare: [{ owner: 'hieunc229', name: 'mailflare', stars: 8078 }],
+        hub: [{ owner: 'mislav', name: 'hub', stars: 22000 }],
+      },
+    );
+    const result = await evaluateUrl('https://www.instagram.com/reel/AbCdE123/', {
+      github: gh,
+      exec: caption('Achei no Vith Hub um projeto. Te mando o link do Mailflare no direct.'),
+      now: () => NOW,
+    });
+    expect(result.tools.map((t) => t.repo.fullName)).toEqual(['hieunc229/mailflare']);
+    expect(result.tools[0]?.confidence).toBe('low');
+  });
+});

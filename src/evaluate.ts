@@ -96,8 +96,13 @@ const directFromText = async (text: string, ctx: Ctx, where?: string): Promise<R
  * Searches GitHub for each candidate name and picks, among repositories with a matching name,
  * the one whose README shares the most vocabulary with the post (homonyms are common).
  */
+interface NameHit extends ResolvedRepo {
+  /** Exact repo name for a candidate cited explicitly ("link do X"). */
+  strongMention: boolean;
+}
+
 const resolveByNames = async (candidates: NameCandidate[], postText: string, ctx: Ctx): Promise<ResolvedRepo[]> => {
-  const resolved: ResolvedRepo[] = [];
+  const resolved: NameHit[] = [];
   for (const candidate of candidates) {
     const hits = (await ctx.github.searchRepos(candidate.name, 8).catch(() => []))
       .map((h) => ({ ...h, match: nameMatches(candidate.name, h.name) }))
@@ -115,6 +120,7 @@ const resolveByNames = async (candidates: NameCandidate[], postText: string, ctx
     const confident = best.exact && best.shared.length >= MIN_SHARED_TERMS;
     resolved.push({
       ...best.ref,
+      strongMention: best.exact && candidate.score >= 3,
       confidence: confident ? 'high' : 'low',
       via: `nome:${candidate.name}`,
       evidence: [
@@ -125,7 +131,32 @@ const resolveByNames = async (candidates: NameCandidate[], postText: string, ctx
       ],
     });
   }
-  return dedupe(resolved);
+  return selectNameHits(dedupe(resolved) as NameHit[], ctx);
+};
+
+const normalizeName = (value: string): string => value.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * Keeps only trustworthy name matches: confirmed ones (minus components mentioned inside another confirmed
+ * tool's README, e.g. "Resend" inside Mailflare), or at most one strongly cited exact-name guess.
+ */
+const selectNameHits = async (hits: NameHit[], ctx: Ctx): Promise<ResolvedRepo[]> => {
+  const strip = ({ strongMention: _ignored, ...rest }: NameHit): ResolvedRepo => rest;
+  const confirmed = hits.filter((h) => h.confidence === 'high');
+  if (confirmed.length > 0) {
+    const kept: NameHit[] = [];
+    for (const hit of confirmed) {
+      let isComponent = false;
+      for (const parent of kept) {
+        const readme = normalizeName((await readmeOf(ctx, parent)) ?? '');
+        if (readme.includes(normalizeName(hit.name))) isComponent = true;
+      }
+      if (!isComponent) kept.push(hit);
+    }
+    return kept.map(strip);
+  }
+  const guess = hits.find((h) => h.strongMention);
+  return guess ? [strip(guess)] : [];
 };
 
 /** Reels cascade, cheapest first; stops as soon as something solid is found. */
@@ -162,7 +193,7 @@ const resolveReel = async (url: string, caption: string, author: string | undefi
     try {
       const mentions = await extractToolMentions(ctx.deps.llm, allText, ctx.fetchFn);
       const fromLlm = await resolveByNames(
-        mentions.map((m) => ({ name: m.github?.split('/')[1] ?? m.name, score: 1, reasons: [`IA identificou "${m.name}"`] })),
+        mentions.map((m) => ({ name: m.github?.split('/')[1] ?? m.name, score: 3, reasons: [`IA identificou "${m.name}"`] })),
         allText,
         ctx,
       );
