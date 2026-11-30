@@ -1,0 +1,15 @@
+# Describe what you build so the sommelier can tell whether a tool fits you.
+# Matching is deterministic: language, topic and dependency overlap.
+interests:
+  - self-hosted
+  - automation
+  - llm
+projects:
+  - name: my-web-app
+    languages: [TypeScript]
+    topics: [react, vite, tailwindcss, pwa]
+    dependencies: [react, express, vitest, daisyui]
+  - name: my-whatsapp-bot
+    languages: [JavaScript]
+    topics: [whatsapp, bot, automation]
+    dependencies: [baileys, better-sqlite3, ollama]
