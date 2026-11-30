@@ -1,0 +1,113 @@
+export type LinkKind = 'github' | 'instagram' | 'npm' | 'pypi';
+
+export interface DetectedLink {
+  kind: LinkKind;
+  url: string;
+  /** owner/repo for github, package name for npm/pypi, shortcode for instagram */
+  id: string;
+}
+
+export interface RepoRef {
+  owner: string;
+  name: string;
+}
+
+export type Confidence = 'high' | 'low';
+
+export interface ResolvedRepo extends RepoRef {
+  confidence: Confidence;
+  via: string;
+}
+
+export interface RepoData {
+  fullName: string;
+  url: string;
+  description: string | null;
+  homepage: string | null;
+  language: string | null;
+  topics: string[];
+  stars: number;
+  forks: number;
+  openIssues: number;
+  license: string | null;
+  archived: boolean;
+  isFork: boolean;
+  createdAt: string;
+  pushedAt: string;
+  latestReleaseAt: string | null;
+  contributors: number | null;
+}
+
+export interface Signal {
+  key: string;
+  points: number;
+  max: number;
+  note: string;
+}
+
+export interface HealthReport {
+  score: number;
+  signals: Signal[];
+  hypeFlags: string[];
+  abandoned: boolean;
+}
+
+export type FitLevel = 'high' | 'medium' | 'none';
+
+export interface ProjectMatch {
+  project: string;
+  reasons: string[];
+  score: number;
+}
+
+export interface FitReport {
+  level: FitLevel;
+  matches: ProjectMatch[];
+  interests: string[];
+}
+
+export type VerdictLevel = 'green' | 'yellow' | 'red';
+
+export interface Verdict {
+  level: VerdictLevel;
+  reasons: string[];
+}
+
+export interface ToolEvaluation {
+  repo: RepoData;
+  confidence: Confidence;
+  via: string;
+  health: HealthReport;
+  fit: FitReport;
+  verdict: Verdict;
+}
+
+export interface SourceInfo {
+  kind: LinkKind;
+  url: string;
+  author?: string;
+  caption?: string;
+}
+
+export interface EvaluationResult {
+  input: string;
+  source: SourceInfo;
+  tools: ToolEvaluation[];
+  warnings: string[];
+  evaluatedAt: string;
+  durationMs: number;
+}
+
+export interface ProfileProject {
+  name: string;
+  languages?: string[];
+  topics?: string[];
+  dependencies?: string[];
+}
+
+export interface Profile {
+  interests?: string[];
+  projects?: ProfileProject[];
+}
+
+export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;

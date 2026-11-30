@@ -1,0 +1,32 @@
+{
+  "name": "tool-sommelier",
+  "version": "0.1.0",
+  "description": "Evaluates dev tools from Reels/GitHub links: deterministic-first health, hype and project-fit scoring, AI only where needed.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "sommelier": "dist/cli.js"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest",
+    "start": "node dist/server.js",
+    "cli": "node dist/cli.js"
+  },
+  "repository": "https://github.com/ApenasGabs/tool-sommelier",
+  "dependencies": {
+    "yaml": "^2.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
