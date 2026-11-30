@@ -10,7 +10,7 @@ export interface RenderOptions {
 type LabelKey =
   | VerdictLevel
   | 'title' | 'from' | 'what' | 'features' | 'start' | 'signals' | 'found' | 'fit' | 'alerts'
-  | 'lowConfidence' | 'noTools' | 'noReadme' | 'pushed' | 'noLicense';
+  | 'lowConfidence' | 'noTools' | 'noReadme' | 'pushed' | 'noLicense' | 'translated';
 type Labels = Record<LabelKey, string>;
 
 const LABELS: Record<Locale, Labels> = {
@@ -32,6 +32,7 @@ const LABELS: Record<Locale, Labels> = {
     noReadme: 'Repositório sem README; veja o link.',
     pushed: 'último push há',
     noLicense: 'sem licença',
+    translated: '🌐 Trechos do README com tradução automática',
   },
   en: {
     green: '🟢 Worth trying',
@@ -51,6 +52,7 @@ const LABELS: Record<Locale, Labels> = {
     noReadme: 'Repository has no README; see the link.',
     pushed: 'last push',
     noLicense: 'no license',
+    translated: '🌐 README excerpts machine-translated',
   },
 };
 
@@ -77,7 +79,7 @@ const renderTool = (tool: ToolEvaluation, l: Labels, opts: RenderOptions, now: D
   if (explanation.summary) {
     lines.push('', l.what, explanation.summary.what, '', '⚙️ Como funciona', explanation.summary.how);
   } else {
-    const what = digest?.intro ?? repo.description;
+    const what = digest?.intro ?? explanation.description ?? repo.description;
     if (what) lines.push('', l.what, what);
     if (digest && digest.features.length > 0) lines.push('', l.features, ...digest.features.map((f) => `• ${f}`));
   }
@@ -99,6 +101,7 @@ const renderTool = (tool: ToolEvaluation, l: Labels, opts: RenderOptions, now: D
 
   if (tool.evidence.length > 0) lines.push(`${l.found}: ${tool.evidence.join('; ')}`);
   if (tool.confidence === 'low') lines.push(l.lowConfidence);
+  if (explanation.translatedBy && !explanation.summary) lines.push(`${l.translated} (${explanation.translatedBy})`);
   return lines.join('\n');
 };
 

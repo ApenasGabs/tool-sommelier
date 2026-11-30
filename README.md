@@ -12,6 +12,7 @@ every deterministic step failed, just to pull tool names out of the post.
 For each tool: **what it is**, **main features**, **how to get started** (all extracted from the README, no AI),
 the **repository link**, basic signals (stars, language, license, last push) and **how it was identified**.
 Health verdict and project fit are optional (`SOMMELIER_SHOW_VERDICT=true` or `--verdict`).
+With `SOMMELIER_LOCALE=pt-BR` the README excerpts are translated by a free translation API (see below), still without AI.
 
 ### How a Reels is resolved (cheapest first, stops at the first solid hit)
 
@@ -127,6 +128,20 @@ Example: a WhatsApp bot listens to a group, posts each Reels/GitHub link to `/ev
 
 When enabled, the LLM is used for two things only: tool names when every deterministic step failed, and a short
 pt-BR "what it is / how it works" summary of the README. The post text is passed as untrusted data and the answer is strictly validated (short names and `owner/repo` only).
+
+## Free translation (no AI)
+
+When the LLM summary is off, README excerpts (what it is, features, step titles) are machine-translated to the
+output locale. Install commands are never sent (`npm …`, `curl …`, `brew …` stay as they are), common section titles
+(`Install`, `Usage`, `Quick start`…) are translated locally, and any failure or exhausted quota keeps the original text.
+
+| `SOMMELIER_TRANSLATE` | Needs |
+|---|---|
+| `mymemory` (default) | nothing; optional `MYMEMORY_EMAIL` raises the free quota from ~5k to ~50k chars/day |
+| `libretranslate` | `LIBRETRANSLATE_URL` (self-hosted recommended), optional `LIBRETRANSLATE_API_KEY` |
+| `none` | disables translation |
+
+Skipped when `SOMMELIER_LOCALE=en` or when the LLM summary is available. Messages say `🌐 … tradução automática` when translated.
 
 ## Docker image
 

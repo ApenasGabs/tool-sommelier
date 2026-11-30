@@ -6,6 +6,7 @@ import { createCachedEvaluator, type EvaluateDeps } from './evaluate.js';
 import { mediaOptionsFromEnv } from './extract/media.js';
 import { createJobQueue, QueueFullError, type Job } from './jobs.js';
 import { llmConfigFromEnv } from './llm.js';
+import { translateConfigFromEnv } from './translate.js';
 import { logger } from './logger.js';
 import { loadProfile } from './profile.js';
 import { renderText, resolveLocale, type Locale } from './render.js';
@@ -171,7 +172,7 @@ const main = async (): Promise<void> => {
   if (config.callbackAllowlist.length === 0) {
     logger.warn('SOMMELIER_CALLBACK_ALLOWLIST is empty: any callback host is accepted');
   }
-  createSommelierServer({ ...config, deps: { profile, media: mediaOptionsFromEnv(), llm: llmConfigFromEnv() } }).listen(port, () => {
+  createSommelierServer({ ...config, deps: { profile, media: mediaOptionsFromEnv(), llm: llmConfigFromEnv(), translate: translateConfigFromEnv(process.env, config.locale) } }).listen(port, () => {
     logger.info('listening', { port });
   });
 };

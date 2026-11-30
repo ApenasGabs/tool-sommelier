@@ -9,6 +9,7 @@ import { hasProfileData } from './profile.js';
 import { digestReadme, sharedTerms } from './readme.js';
 import { npmToRepo, pypiToRepo } from './registries.js';
 import { scoreRepo } from './score.js';
+import { isTranslateEnabled, translateDigest, translateTexts, type TranslateConfig } from './translate.js';
 import type {
   DetectedLink,
   EvaluationResult,
@@ -42,6 +43,8 @@ export interface EvaluateDeps {
   media?: MediaOptions | false;
   /** Optional LLM: tool names as a last resort and a pt-BR README summary. */
   llm?: LlmConfig;
+  /** Optional free machine translation of README excerpts (used when the LLM summary is absent). */
+  translate?: TranslateConfig;
   now?: () => Date;
 }
 
@@ -212,13 +215,26 @@ const resolveReel = async (url: string, caption: string, author: string | undefi
   return dedupe(guesses);
 };
 
-const explain = async (ref: RepoRef, ctx: Ctx): Promise<Explanation> => {
+const explain = async (ref: RepoRef, description: string | null, ctx: Ctx): Promise<Explanation> => {
   const readme = await readmeOf(ctx, ref);
-  if (!readme) return { digest: null };
-  const explanation: Explanation = { digest: digestReadme(readme) };
-  if (ctx.deps.llm && ctx.deps.llm.provider !== 'none') {
+  const explanation: Explanation = { digest: readme ? digestReadme(readme) : null };
+  if (readme && ctx.deps.llm && ctx.deps.llm.provider !== 'none') {
     const summary = await summarizeReadme(ctx.deps.llm, readme, ctx.fetchFn).catch(() => null);
     if (summary) explanation.summary = summary;
+  }
+  const cfg = ctx.deps.translate;
+  if (explanation.summary || !isTranslateEnabled(cfg)) return explanation;
+  if (explanation.digest) {
+    const out = await translateDigest(cfg, explanation.digest, ctx.fetchFn);
+    explanation.digest = out.digest;
+    if (out.translated) explanation.translatedBy = cfg.provider;
+  }
+  if (!explanation.digest?.intro && description) {
+    const out = await translateTexts(cfg, [description], ctx.fetchFn);
+    if (out.translated && out.texts[0]) {
+      explanation.description = out.texts[0];
+      explanation.translatedBy = cfg.provider;
+    }
   }
   return explanation;
 };
@@ -266,7 +282,7 @@ export const evaluateUrl = async (input: string, deps: EvaluateDeps = {}): Promi
         confidence: ref.confidence,
         via: ref.via,
         evidence: ref.evidence ?? [],
-        explanation: await explain(ref, ctx),
+        explanation: await explain(ref, repo.description, ctx),
         health,
         fit,
         verdict: decideVerdict(health, fit, withProfile),
