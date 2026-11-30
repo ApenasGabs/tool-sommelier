@@ -17,6 +17,8 @@ export type Confidence = 'high' | 'low';
 export interface ResolvedRepo extends RepoRef {
   confidence: Confidence;
   via: string;
+  /** Human-readable reasons explaining how the repository was identified. */
+  evidence?: string[];
 }
 
 export interface RepoData {
@@ -73,10 +75,25 @@ export interface Verdict {
   reasons: string[];
 }
 
+export interface ReadmeDigestData {
+  title: string | null;
+  intro: string | null;
+  features: string[];
+  gettingStarted: { section: string; steps: string[] } | null;
+}
+
+export interface Explanation {
+  digest: ReadmeDigestData | null;
+  /** Optional pt-BR summary written by the LLM from the README (only when enabled). */
+  summary?: { what: string; how: string };
+}
+
 export interface ToolEvaluation {
   repo: RepoData;
   confidence: Confidence;
   via: string;
+  evidence: string[];
+  explanation: Explanation;
   health: HealthReport;
   fit: FitReport;
   verdict: Verdict;

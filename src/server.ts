@@ -20,6 +20,7 @@ export interface ServerConfig {
   callbackAllowlist: string[];
   concurrency: number;
   locale: Locale;
+  showVerdict: boolean;
   deps?: EvaluateDeps;
 }
 
@@ -32,6 +33,7 @@ export const configFromEnv = (env: NodeJS.ProcessEnv = process.env): ServerConfi
     .filter(Boolean),
   concurrency: Math.max(1, Number(env.SOMMELIER_CONCURRENCY) || 2),
   locale: resolveLocale(env.SOMMELIER_LOCALE),
+  showVerdict: env.SOMMELIER_SHOW_VERDICT === 'true',
 });
 
 const send = (res: ServerResponse, status: number, body: unknown): void => {
@@ -91,7 +93,7 @@ export const createSommelierServer = (config: ServerConfig): Server => {
     retentionMs: 24 * 60 * 60 * 1000,
     run: async (job) => {
       const result = await evaluate(job.url);
-      return { result, text: renderText(result, config.locale) };
+      return { result, text: renderText(result, config.locale, { showVerdict: config.showVerdict }) };
     },
     onFinished: async (job) => {
       if (!job.callbackUrl) return;

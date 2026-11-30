@@ -7,13 +7,24 @@ It finds the repository, checks whether the project is healthy or just hype, and
 regex, public APIs and explicit rules. It works fully **without any AI key**. An LLM is optional and is called only when
 every deterministic step failed, just to pull tool names out of the post.
 
-### How a Reels is resolved (stops at the first hit)
+### What you get
+
+For each tool: **what it is**, **main features**, **how to get started** (all extracted from the README, no AI),
+the **repository link**, basic signals (stars, language, license, last push) and **how it was identified**.
+Health verdict and project fit are optional (`SOMMELIER_SHOW_VERDICT=true` or `--verdict`).
+
+### How a Reels is resolved (cheapest first, stops at the first solid hit)
 
 1. Links in the caption (GitHub, npm, PyPI) → high confidence
-2. Links **spoken** (local `whisper.cpp`) or **shown on screen** (`tesseract` OCR on frames) → high confidence
-3. *(optional)* LLM extracts up to 3 tool names from caption + transcript + OCR → GitHub search → low confidence
-4. Specific hashtags → GitHub search → low confidence
+2. **Tool names in the caption** ("link do Mailflare", "a tool called X", CamelCase names) → GitHub search →
+   homonyms are ranked by how much the README vocabulary overlaps with the post → high confidence when the name is exact
+   and the README shares enough terms; the video is not even downloaded
+3. Links **spoken** (local `whisper.cpp`) or **shown on screen** (`tesseract` OCR on frames)
+4. Tool names in caption + transcript + OCR → same README cross-check
+5. *(optional)* LLM extracts tool names → same cross-check → low confidence, marked `ia:`
+6. Specific hashtags → GitHub search → low confidence
 
+"Comment X and I'll DM you the link" posts usually still name the tool somewhere, and step 2/4 catch them.
 Every step reports what was skipped (missing binary, no model, download blocked) instead of failing.
 
 ## What it evaluates
@@ -35,6 +46,7 @@ When a Reels caption has no link, specific hashtags are used as a search hint an
 npm install && npm run build
 GITHUB_TOKEN=... node dist/cli.js evaluate https://github.com/WhiskeySockets/Baileys --profile examples/profile.example.yml
 node dist/cli.js evaluate https://www.npmjs.com/package/zod --json
+node dist/cli.js evaluate https://github.com/hieunc229/mailflare --verdict   # include health verdict + fit
 ```
 
 Reels require [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) on the `PATH` (Instagram often requires `YTDLP_COOKIES`).
@@ -113,7 +125,8 @@ Example: a WhatsApp bot listens to a group, posts each Reels/GitHub link to `/ev
 | `groq` | `GROQ_API_KEY` |
 | `ollama` | `OLLAMA_URL`, local and free |
 
-The post text is passed as untrusted data and the answer is strictly validated (short names and `owner/repo` only).
+When enabled, the LLM is used for two things only: tool names when every deterministic step failed, and a short
+pt-BR "what it is / how it works" summary of the README. The post text is passed as untrusted data and the answer is strictly validated (short names and `owner/repo` only).
 
 ## Docker image
 

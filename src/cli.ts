@@ -8,7 +8,7 @@ import { loadProfile } from './profile.js';
 import { renderText, resolveLocale } from './render.js';
 
 const USAGE = `Usage:
-  sommelier evaluate <url> [--json] [--profile <file.yml>] [--locale pt-BR|en]
+  sommelier evaluate <url> [--json] [--verdict] [--profile <file.yml>] [--locale pt-BR|en]
   sommelier profile generate --user <github-user> [--months 12] [--out profile.yml]
 
 Supported links: Instagram Reels/posts, GitHub repos, npm and PyPI packages.
@@ -50,7 +50,7 @@ const run = async (argv: string[]): Promise<number> => {
   const locale = resolveLocale(flagValue(argv, '--locale') ?? process.env.SOMMELIER_LOCALE);
   try {
     const result = await evaluateUrl(url, { profile, media: mediaOptionsFromEnv(), llm: llmConfigFromEnv() });
-    process.stdout.write(`${argv.includes('--json') ? JSON.stringify(result, null, 2) : renderText(result, locale)}\n`);
+    process.stdout.write(`${argv.includes('--json') ? JSON.stringify(result, null, 2) : renderText(result, locale, { showVerdict: argv.includes('--verdict') || process.env.SOMMELIER_SHOW_VERDICT === 'true' })}\n`);
     return 0;
   } catch (err) {
     process.stderr.write(`${err instanceof UnsupportedInputError ? err.message : `Error: ${(err as Error).message}`}\n`);

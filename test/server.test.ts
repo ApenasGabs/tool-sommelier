@@ -8,6 +8,7 @@ import { makeRepo, NOW } from './fixtures.js';
 
 const github: GitHubClient = {
   getRepo: async (ref) => makeRepo({ fullName: `${ref.owner}/${ref.name}` }),
+  getReadme: async () => null,
   searchRepos: async () => [],
 };
 
@@ -29,6 +30,7 @@ const makeApi = () =>
     callbackAllowlist: ['127.0.0.1'],
     concurrency: 1,
     locale: 'pt-BR',
+    showVerdict: false,
     deps: { github, now: () => NOW },
   });
 
