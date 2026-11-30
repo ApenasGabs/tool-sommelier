@@ -1,7 +1,9 @@
 import { detectLinks, extractHashtagHints } from './detect.js';
+import { extractMediaText, type MediaOptions } from './extract/media.js';
 import { fetchReelMetadata, type ExecFileFn } from './extract/reels.js';
 import { fitRepo } from './fit.js';
 import { createGitHubClient, type GitHubClient } from './github.js';
+import { extractToolMentions, type LlmConfig } from './llm.js';
 import { hasProfileData } from './profile.js';
 import { npmToRepo, pypiToRepo } from './registries.js';
 import { scoreRepo } from './score.js';
@@ -22,6 +24,10 @@ export interface EvaluateDeps {
   github?: GitHubClient;
   exec?: ExecFileFn;
   profile?: Profile;
+  /** Transcription/OCR fallback for Reels; `false` or undefined disables it. */
+  media?: MediaOptions | false;
+  /** Optional LLM used only when every deterministic step failed. */
+  llm?: LlmConfig;
   now?: () => Date;
 }
 
@@ -51,27 +57,62 @@ const dedupe = (repos: ResolvedRepo[]): ResolvedRepo[] => {
   });
 };
 
-const resolveFromText = async (
-  text: string,
+const directFromText = async (text: string, fetchFn: FetchFn, via?: string): Promise<ResolvedRepo[]> => {
+  const links = detectLinks(text).filter((l) => l.kind !== 'instagram');
+  const repos = (await Promise.all(links.map((l) => repoFromLink(l, fetchFn)))).filter((r): r is ResolvedRepo => r !== null);
+  return dedupe(via ? repos.map((r) => ({ ...r, via: `${via} → ${r.via}` })) : repos);
+};
+
+const searchGuesses = async (terms: string[], github: GitHubClient, via: string): Promise<ResolvedRepo[]> => {
+  const guesses: ResolvedRepo[] = [];
+  for (const term of terms) {
+    const top = (await github.searchRepos(term, 3).catch(() => []))[0];
+    if (top) guesses.push({ owner: top.owner, name: top.name, confidence: 'low', via: `${via}:${term}` });
+  }
+  return dedupe(guesses);
+};
+
+/** Reels cascade: caption links → spoken/on-screen links → optional LLM names → hashtags. Stops at the first hit. */
+const resolveReel = async (
+  url: string,
+  caption: string,
+  deps: EvaluateDeps,
   fetchFn: FetchFn,
   github: GitHubClient,
   warnings: string[],
 ): Promise<ResolvedRepo[]> => {
-  const links = detectLinks(text).filter((l) => l.kind !== 'instagram');
-  const direct = (await Promise.all(links.map((l) => repoFromLink(l, fetchFn)))).filter(
-    (r): r is ResolvedRepo => r !== null,
-  );
-  if (direct.length > 0) return dedupe(direct);
+  const fromCaption = await directFromText(caption, fetchFn);
+  if (fromCaption.length > 0) return fromCaption;
 
-  const hints = extractHashtagHints(text).slice(0, 2);
-  const guesses: ResolvedRepo[] = [];
-  for (const hint of hints) {
-    const hits = await github.searchRepos(hint, 3).catch(() => []);
-    const top = hits[0];
-    if (top) guesses.push({ owner: top.owner, name: top.name, confidence: 'low', via: `search:#${hint}` });
+  let mediaText = '';
+  if (deps.media) {
+    const media = await extractMediaText(url, { exec: deps.exec, ...deps.media });
+    warnings.push(...media.skipped.map((s) => `pulado: ${s}`));
+    mediaText = [media.transcript, media.ocr].filter(Boolean).join('\n');
+    const fromMedia = await directFromText(mediaText, fetchFn, 'vídeo');
+    if (fromMedia.length > 0) return fromMedia;
   }
-  if (guesses.length === 0) warnings.push('o post não tem link de repositório nem hashtags úteis');
-  return dedupe(guesses);
+
+  if (deps.llm && deps.llm.provider !== 'none') {
+    try {
+      const mentions = await extractToolMentions(deps.llm, [caption, mediaText].filter(Boolean).join('\n'), fetchFn);
+      const explicit: ResolvedRepo[] = mentions
+        .filter((m) => m.github)
+        .map((m) => {
+          const [owner = '', name = ''] = (m.github ?? '').split('/');
+          return { owner, name, confidence: 'low', via: `ia:${m.name}` };
+        });
+      const searched = await searchGuesses(mentions.filter((m) => !m.github).map((m) => m.name), github, 'ia+busca');
+      const fromLlm = dedupe([...explicit, ...searched]);
+      if (fromLlm.length > 0) return fromLlm;
+    } catch (err) {
+      warnings.push(`IA indisponível: ${(err as Error).message}`);
+    }
+  }
+
+  const fromHashtags = await searchGuesses(extractHashtagHints(caption).slice(0, 2), github, 'busca:#');
+  if (fromHashtags.length === 0) warnings.push('não achei link, nome falado/na tela nem hashtag útil no post');
+  return fromHashtags;
 };
 
 export const evaluateUrl = async (input: string, deps: EvaluateDeps = {}): Promise<EvaluationResult> => {
@@ -93,7 +134,7 @@ export const evaluateUrl = async (input: string, deps: EvaluateDeps = {}): Promi
   if (link.kind === 'instagram') {
     const reel = await fetchReelMetadata(link.url, deps.exec);
     source = { ...source, url: reel.url, author: reel.author, caption: reel.caption };
-    repos = await resolveFromText(reel.caption, fetchFn, github, warnings);
+    repos = await resolveReel(reel.url, reel.caption, deps, fetchFn, github, warnings);
   } else {
     const resolved = await repoFromLink(link, fetchFn);
     if (!resolved) warnings.push(`não achei o repositório de ${link.id}`);

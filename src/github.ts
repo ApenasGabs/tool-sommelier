@@ -37,13 +37,20 @@ export interface SearchHit {
   stars: number;
 }
 
-export const createGitHubClient = (fetchFn: FetchFn = fetch, token = process.env.GITHUB_TOKEN ?? '') => {
+export const githubHeaders = (token: string, accept = 'application/vnd.github+json'): Record<string, string> => {
   const headers: Record<string, string> = {
-    Accept: 'application/vnd.github+json',
+    Accept: accept,
     'User-Agent': 'tool-sommelier',
     'X-GitHub-Api-Version': '2022-11-28',
   };
   if (token.trim()) headers.Authorization = `Bearer ${token.trim()}`;
+  return headers;
+};
+
+export const GITHUB_API = API;
+
+export const createGitHubClient = (fetchFn: FetchFn = fetch, token = process.env.GITHUB_TOKEN ?? '') => {
+  const headers = githubHeaders(token);
 
   const request = async (path: string): Promise<Response> =>
     fetchFn(`${API}${path}`, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });

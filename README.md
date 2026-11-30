@@ -4,7 +4,17 @@ Saw a dev tool in a Reels or a post and wondered if it is worth your time? Send 
 It finds the repository, checks whether the project is healthy or just hype, and tells you whether it fits **your** projects.
 
 **Deterministic first.** Link detection, repository resolution, health/hype scoring, project fit and the verdict are all
-regex, public APIs and explicit rules. It works fully **without any AI key**. (Optional AI for hard cases is on the roadmap.)
+regex, public APIs and explicit rules. It works fully **without any AI key**. An LLM is optional and is called only when
+every deterministic step failed, just to pull tool names out of the post.
+
+### How a Reels is resolved (stops at the first hit)
+
+1. Links in the caption (GitHub, npm, PyPI) → high confidence
+2. Links **spoken** (local `whisper.cpp`) or **shown on screen** (`tesseract` OCR on frames) → high confidence
+3. *(optional)* LLM extracts up to 3 tool names from caption + transcript + OCR → GitHub search → low confidence
+4. Specific hashtags → GitHub search → low confidence
+
+Every step reports what was skipped (missing binary, no model, download blocked) instead of failing.
 
 ## What it evaluates
 
@@ -30,6 +40,14 @@ node dist/cli.js evaluate https://www.npmjs.com/package/zod --json
 Reels require [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) on the `PATH` (Instagram often requires `YTDLP_COOKIES`).
 
 ## Your profile
+
+Generate it from your public GitHub repositories (no AI, reads `package.json`, `requirements.txt`, `pyproject.toml`):
+
+```bash
+GITHUB_TOKEN=... node dist/cli.js profile generate --user <github-user> --months 12 --out profile.yml
+```
+
+Or write it by hand:
 
 ```yaml
 interests: [self-hosted, automation]
@@ -86,12 +104,27 @@ The sommelier knows nothing about chat apps: any bot can call the API and forwar
 Example: a WhatsApp bot listens to a group, posts each Reels/GitHub link to `/evaluations` with
 `metadata: { chatId, messageId }` and replies when the signed webhook arrives.
 
+## Optional LLM
+
+| `SOMMELIER_LLM` | Needs |
+|---|---|
+| `none` (default) | nothing |
+| `gemini` | `GEMINI_API_KEY` (key sent as header) |
+| `groq` | `GROQ_API_KEY` |
+| `ollama` | `OLLAMA_URL`, local and free |
+
+The post text is passed as untrusted data and the answer is strictly validated (short names and `owner/repo` only).
+
+## Docker image
+
+Ships `yt-dlp`, `ffmpeg`, `tesseract` (eng+por) and a static `whisper-cli` with the multilingual `base` model
+(`--build-arg WHISPER_MODEL=tiny` for a smaller image). Instagram usually works without cookies; if downloads start failing,
+export cookies and set `YTDLP_COOKIES`.
+
 ## Roadmap
 
-- Transcription (`whisper.cpp`) and on-screen text OCR (`tesseract`) when the caption has no hints
-- Optional LLM step (Gemini / Groq / Ollama) only for ambiguous tool names and a nicer summary
-- Profile auto-generation from your GitHub repositories
 - Persistent job store (SQLite)
+- Optional LLM-written summary on top of the deterministic verdict
 
 ## License
 
