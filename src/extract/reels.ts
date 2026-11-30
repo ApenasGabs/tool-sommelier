@@ -15,7 +15,7 @@ export const defaultExecFile: ExecFileFn = (file, args, timeoutMs) =>
     execFile(file, args, { timeout: timeoutMs, maxBuffer: MAX_BUFFER }, (err, stdout, stderr) => {
       if (err) {
         const detail = String(stderr || err.message).trim().split('\n').slice(-2).join(' ');
-        reject(new Error(`yt-dlp failed: ${detail}`));
+        reject(new Error(`${file.split('/').pop() ?? file} failed: ${detail}`));
         return;
       }
       resolve(stdout);
@@ -49,6 +49,6 @@ export const fetchReelMetadata = async (
   const stdout = await exec(binary, args, opts.timeoutMs ?? 60_000);
   const info = JSON.parse(stdout) as YtDlpInfo;
   const caption = [info.description, info.title].filter((v): v is string => Boolean(v)).join('\n');
-  const author = info.uploader_id || info.uploader || info.channel || undefined;
+  const author = info.channel || info.uploader_id || info.uploader || undefined;
   return { url: info.webpage_url || url, author: author ?? undefined, caption };
 };
