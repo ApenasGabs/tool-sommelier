@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { detectLinks } from './detect.js';
 import { createCachedEvaluator, type EvaluateDeps } from './evaluate.js';
 import { createJobQueue, QueueFullError, type Job } from './jobs.js';
+import { logger } from './logger.js';
 import { loadProfile } from './profile.js';
 import { renderText, resolveLocale, type Locale } from './render.js';
 import { deliverWebhook, isCallbackAllowed } from './webhook.js';
@@ -152,7 +153,7 @@ export const createSommelierServer = (config: ServerConfig): Server => {
     handle(req, res).catch((err: unknown) => {
       if (err instanceof HttpError) send(res, err.status, { error: err.message });
       else {
-        console.error('[sommelier] unexpected error', err);
+        logger.error('unexpected error', err);
         send(res, 500, { error: 'Erro interno.' });
       }
     });
@@ -164,16 +165,16 @@ const main = async (): Promise<void> => {
   const profile = await loadProfile(process.env.SOMMELIER_PROFILE);
   const port = Number(process.env.PORT) || 8790;
   if (config.callbackAllowlist.length === 0) {
-    console.warn('[sommelier] SOMMELIER_CALLBACK_ALLOWLIST is empty: any callback host is accepted.');
+    logger.warn('SOMMELIER_CALLBACK_ALLOWLIST is empty: any callback host is accepted');
   }
   createSommelierServer({ ...config, deps: { profile } }).listen(port, () => {
-    console.log(`[sommelier] listening on :${port}`);
+    logger.info('listening', { port });
   });
 };
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   main().catch((err: unknown) => {
-    console.error(err);
+    logger.error('failed to start', err);
     process.exit(1);
   });
 }

@@ -16,17 +16,17 @@ const flagValue = (args: string[], name: string): string | undefined => {
 const run = async (argv: string[]): Promise<number> => {
   const [command, url] = argv;
   if (command !== 'evaluate' || !url || url.startsWith('--')) {
-    console.error(USAGE);
+    process.stderr.write(`${USAGE}\n`);
     return 2;
   }
   const profile = await loadProfile(flagValue(argv, '--profile') ?? process.env.SOMMELIER_PROFILE);
   const locale = resolveLocale(flagValue(argv, '--locale') ?? process.env.SOMMELIER_LOCALE);
   try {
     const result = await evaluateUrl(url, { profile });
-    console.log(argv.includes('--json') ? JSON.stringify(result, null, 2) : renderText(result, locale));
+    process.stdout.write(`${argv.includes('--json') ? JSON.stringify(result, null, 2) : renderText(result, locale)}\n`);
     return 0;
   } catch (err) {
-    console.error(err instanceof UnsupportedInputError ? err.message : `Error: ${(err as Error).message}`);
+    process.stderr.write(`${err instanceof UnsupportedInputError ? err.message : `Error: ${(err as Error).message}`}\n`);
     return 1;
   }
 };
