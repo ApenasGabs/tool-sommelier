@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { evaluateUrl, UnsupportedInputError } from './evaluate.js';
 import { mediaOptionsFromEnv } from './extract/media.js';
 import { llmConfigFromEnv } from './llm.js';
-import { translateConfigFromEnv } from './translate.js';
+import { translateConfigFromEnv, translateMessage } from './translate.js';
 import { generateProfile, profileToYaml } from './profileGen.js';
 import { loadProfile } from './profile.js';
 import { renderText, resolveLocale } from './render.js';
@@ -50,8 +50,14 @@ const run = async (argv: string[]): Promise<number> => {
   const profile = await loadProfile(flagValue(argv, '--profile') ?? process.env.SOMMELIER_PROFILE);
   const locale = resolveLocale(flagValue(argv, '--locale') ?? process.env.SOMMELIER_LOCALE);
   try {
-    const result = await evaluateUrl(url, { profile, media: mediaOptionsFromEnv(), llm: llmConfigFromEnv(), translate: translateConfigFromEnv(process.env, locale) });
-    process.stdout.write(`${argv.includes('--json') ? JSON.stringify(result, null, 2) : renderText(result, locale, { showVerdict: argv.includes('--verdict') || process.env.SOMMELIER_SHOW_VERDICT === 'true' })}\n`);
+    const result = await evaluateUrl(url, { profile, media: mediaOptionsFromEnv(), llm: llmConfigFromEnv() });
+    if (argv.includes('--json')) {
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+      return 0;
+    }
+    const message = await translateMessage(result, translateConfigFromEnv(process.env, locale));
+    const showVerdict = argv.includes('--verdict') || process.env.SOMMELIER_SHOW_VERDICT === 'true';
+    process.stdout.write(`${renderText(message, locale, { showVerdict })}\n`);
     return 0;
   } catch (err) {
     process.stderr.write(`${err instanceof UnsupportedInputError ? err.message : `Error: ${(err as Error).message}`}\n`);

@@ -1,4 +1,4 @@
-import type { FetchFn, ReadmeDigestData } from './types.js';
+import type { EvaluationResult, FetchFn, ReadmeDigestData, ToolEvaluation } from './types.js';
 
 /** Free machine translation used when the LLM is off, so the message is not left in English. */
 export type TranslateProvider = 'none' | 'mymemory' | 'libretranslate';
@@ -222,4 +222,42 @@ export const translateDigest = async (
     },
     translated: translated || Boolean(localTitle),
   };
+};
+
+const translateTool = async (cfg: TranslateConfig, tool: ToolEvaluation, fetchFn: FetchFn): Promise<ToolEvaluation> => {
+  const { explanation, repo } = tool;
+  // The LLM summary is already in the target language; nothing else from the README is shown then.
+  if (explanation.summary) return tool;
+  const next = { ...explanation };
+  let translated = false;
+  if (explanation.digest) {
+    const out = await translateDigest(cfg, explanation.digest, fetchFn);
+    next.digest = out.digest;
+    translated = out.translated;
+  }
+  // Mirrors render: the description is shown only when the README has no intro.
+  if (!explanation.digest?.intro && repo.description) {
+    const out = await translateTexts(cfg, [repo.description], fetchFn);
+    if (out.translated && out.texts[0]) {
+      next.description = out.texts[0];
+      translated = true;
+    }
+  }
+  if (translated) next.translatedBy = cfg.provider;
+  return { ...tool, explanation: next };
+};
+
+/**
+ * Delivery step, not analysis: returns a copy of the result where only the excerpts the message
+ * will show are translated. The evaluation itself (and the JSON result) stays in the original language.
+ */
+export const translateMessage = async (
+  result: EvaluationResult,
+  cfg: TranslateConfig | undefined,
+  fetchFn: FetchFn = fetch,
+): Promise<EvaluationResult> => {
+  if (!isTranslateEnabled(cfg) || result.tools.length === 0) return result;
+  const tools: ToolEvaluation[] = [];
+  for (const tool of result.tools) tools.push(await translateTool(cfg, tool, fetchFn));
+  return { ...result, tools };
 };

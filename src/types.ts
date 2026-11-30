@@ -86,9 +86,9 @@ export interface Explanation {
   digest: ReadmeDigestData | null;
   /** Optional pt-BR summary written by the LLM from the README (only when enabled). */
   summary?: { what: string; how: string };
-  /** Repository description translated to the output locale (only when there is no README intro). */
+  /** Message copy only: repository description translated to the output locale (when there is no README intro). */
   description?: string;
-  /** Set when the digest/description was machine-translated (e.g. `mymemory`). */
+  /** Message copy only: set when the shown excerpts were machine-translated (e.g. `mymemory`). */
   translatedBy?: string;
 }
 

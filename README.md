@@ -131,8 +131,9 @@ pt-BR "what it is / how it works" summary of the README. The post text is passed
 
 ## Free translation (no AI)
 
-When the LLM summary is off, README excerpts (what it is, features, step titles) are machine-translated to the
-output locale. Install commands are never sent (`npm …`, `curl …`, `brew …` stay as they are), common section titles
+Translation is a **delivery step, not part of the analysis**: the evaluation and the JSON `result` stay in the
+original language, and only the excerpts the message will actually show (what it is, features, getting-started
+steps) are translated, right before the text is sent. `--json` output is never translated. Install commands are never sent (`npm …`, `curl …`, `brew …` stay as they are), common section titles
 (`Install`, `Usage`, `Quick start`…) are translated locally, and any failure or exhausted quota keeps the original text.
 
 | `SOMMELIER_TRANSLATE` | Needs |

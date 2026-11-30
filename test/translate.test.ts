@@ -7,6 +7,7 @@ import {
   translateConfigFromEnv,
   translateDigest,
   translateSectionTitle,
+  translateMessage,
   translateTexts,
   type TranslateConfig,
 } from '../src/translate.js';
@@ -188,5 +189,48 @@ describe('translateDigest + render', () => {
     expect(text).toContain('• PT:Built-in test runner');
     expect(text).toContain('1. curl -fsSL https://bun.sh/install | bash');
     expect(text).toContain('🌐 Trechos do README com tradução automática (mymemory)');
+  });
+});
+
+describe('translateMessage (delivery step only)', () => {
+  const baseResult = (explanation: Record<string, unknown>, description: string | null = 'Incredibly fast JavaScript runtime'): EvaluationResult =>
+    ({
+      input: 'https://github.com/oven-sh/bun',
+      source: { kind: 'github', url: 'https://github.com/oven-sh/bun' },
+      tools: [{ repo: { fullName: 'oven-sh/bun', description }, explanation }],
+      warnings: [],
+      evaluatedAt: '2026-11-30T00:00:00Z',
+      durationMs: 1,
+    }) as unknown as EvaluationResult;
+
+  it('returns a translated copy and leaves the evaluation untouched', async () => {
+    const fetchFn = fakeMyMemory();
+    const original = baseResult({ digest: { title: 'Bun', intro: 'A fast runtime for scripts.', features: ['Fast startup time'], gettingStarted: null } });
+    const snapshot = JSON.parse(JSON.stringify(original)) as unknown;
+    const message = await translateMessage(original, MM, fetchFn);
+    expect(original).toEqual(snapshot);
+    expect(message.tools[0]?.explanation).toMatchObject({
+      digest: { intro: 'PT:A fast runtime for scripts.', features: ['PT:Fast startup time'] },
+      translatedBy: 'mymemory',
+    });
+    // The description is not shown when the README has an intro, so it is not translated.
+    expect(fetchFn.calls).toEqual(['A fast runtime for scripts.', 'Fast startup time']);
+  });
+
+  it('translates the description only when it is what the message shows', async () => {
+    const fetchFn = fakeMyMemory();
+    const message = await translateMessage(baseResult({ digest: null }), MM, fetchFn);
+    expect(message.tools[0]?.explanation).toMatchObject({ description: 'PT:Incredibly fast JavaScript runtime', translatedBy: 'mymemory' });
+  });
+
+  it('does not call the translator when the LLM summary is shown, when disabled or with no tools', async () => {
+    const fetchFn = fakeMyMemory();
+    const withSummary = baseResult({ digest: { title: null, intro: 'English intro text', features: [], gettingStarted: null }, summary: { what: 'Um runtime', how: 'Roda scripts' } });
+    expect(await translateMessage(withSummary, MM, fetchFn)).toEqual(withSummary);
+    const plain = baseResult({ digest: null });
+    expect(await translateMessage(plain, { provider: 'none', target: 'pt-BR' }, fetchFn)).toBe(plain);
+    const empty = { ...plain, tools: [] };
+    expect(await translateMessage(empty, MM, fetchFn)).toBe(empty);
+    expect(fetchFn.calls).toEqual([]);
   });
 });
