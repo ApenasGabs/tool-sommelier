@@ -6,6 +6,7 @@ import { makeRepo, NOW } from './fixtures.js';
 
 const github = (search: Record<string, string> = {}): GitHubClient => ({
   getRepo: async (ref) => makeRepo({ fullName: `${ref.owner}/${ref.name}` }),
+  getReadme: async () => null,
   searchRepos: async (term) => {
     const hit = search[term];
     return hit ? [{ owner: hit.split('/')[0] ?? '', name: hit.split('/')[1] ?? '', stars: 1000 }] : [];

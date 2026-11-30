@@ -12,6 +12,7 @@ const fakeGithub = (searchResult: { owner: string; name: string; stars: number }
       fetched.push(`${ref.owner}/${ref.name}`);
       return makeRepo({ fullName: `${ref.owner}/${ref.name}`, url: `https://github.com/${ref.owner}/${ref.name}` });
     },
+    getReadme: async () => null,
     searchRepos: async () => searchResult,
   };
 };

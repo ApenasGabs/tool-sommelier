@@ -110,6 +110,16 @@ export const createGitHubClient = (fetchFn: FetchFn = fetch, token = process.env
     };
   };
 
+  const getReadme = async ({ owner, name }: RepoRef): Promise<string | null> => {
+    const res = await fetchFn(`${API}/repos/${owner}/${name}/readme`, {
+      headers: githubHeaders(token, 'application/vnd.github.raw+json'),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const text = await res.text();
+    return text.slice(0, 200_000);
+  };
+
   const searchRepos = async (term: string, limit = 5): Promise<SearchHit[]> => {
     const q = encodeURIComponent(`${term} in:name,description stars:>50`);
     const body = await getJson<RawSearch>(`/search/repositories?q=${q}&sort=stars&order=desc&per_page=${limit}`);
@@ -119,7 +129,7 @@ export const createGitHubClient = (fetchFn: FetchFn = fetch, token = process.env
     });
   };
 
-  return { getRepo, searchRepos };
+  return { getRepo, getReadme, searchRepos };
 };
 
 export type GitHubClient = ReturnType<typeof createGitHubClient>;

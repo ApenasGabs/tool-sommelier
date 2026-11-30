@@ -8,6 +8,7 @@ import { makeRepo, NOW } from './fixtures.js';
 
 const github: GitHubClient = {
   getRepo: async (ref) => makeRepo({ fullName: `${ref.owner}/${ref.name}` }),
+  getReadme: async () => null,
   searchRepos: async () => [],
 };
 
@@ -29,6 +30,7 @@ const makeApi = () =>
     callbackAllowlist: ['127.0.0.1'],
     concurrency: 1,
     locale: 'pt-BR',
+    showVerdict: false,
     deps: { github, now: () => NOW },
   });
 
@@ -92,5 +94,36 @@ describe('HTTP API', () => {
     const payload = JSON.parse(received?.body ?? '{}') as { metadata: { chatId: string }; status: string };
     expect(payload.metadata.chatId).toBe('g1');
     expect(payload.status).toBe('done');
+  });
+});
+
+describe('translation at delivery', () => {
+  it('translates only the outgoing text; the JSON result keeps the original language', async () => {
+    const translator = (async (url: string | URL | Request) => {
+      const q = new URL(String(url)).searchParams.get('q') ?? '';
+      return new Response(JSON.stringify({ responseStatus: 200, responseData: { translatedText: `PT:${q}` } }), { status: 200 });
+    }) as typeof fetch;
+    const base = await listen(
+      createSommelierServer({
+        apiToken: 'tok',
+        callbackAllowlist: [],
+        concurrency: 1,
+        locale: 'pt-BR',
+        showVerdict: false,
+        translate: { provider: 'mymemory', target: 'pt-BR' },
+        deps: { github, fetchFn: translator, now: () => NOW },
+      }),
+    );
+    const created = (await (await fetch(`${base}/evaluations`, { method: 'POST', headers: auth, body: JSON.stringify({ url: 'https://github.com/acme/translated-tool' }) })).json()) as { id: string };
+    let job: { status: string; text?: string; result?: { tools: { repo: { description: string }; explanation: { description?: string } }[] } } = { status: 'queued' };
+    for (let i = 0; i < 50 && job.status !== 'done' && job.status !== 'failed'; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      job = (await (await fetch(`${base}/evaluations/${created.id}`, { headers: auth })).json()) as typeof job;
+    }
+    expect(job.status).toBe('done');
+    const description = job.result?.tools[0]?.repo.description ?? '';
+    expect(description).not.toMatch(/^PT:/);
+    expect(job.result?.tools[0]?.explanation.description).toBeUndefined();
+    expect(job.text).toContain(`PT:${description}`);
   });
 });
