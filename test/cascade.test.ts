@@ -4,9 +4,9 @@ import { evaluateUrl } from '../src/evaluate.js';
 import type { GitHubClient } from '../src/github.js';
 import { makeRepo, NOW } from './fixtures.js';
 
-const github = (search: Record<string, string> = {}): GitHubClient => ({
+const github = (search: Record<string, string> = {}, readme: string | null = null): GitHubClient => ({
   getRepo: async (ref) => makeRepo({ fullName: `${ref.owner}/${ref.name}` }),
-  getReadme: async () => null,
+  getReadme: async () => readme,
   searchRepos: async (term) => {
     const hit = search[term];
     return hit ? [{ owner: hit.split('/')[0] ?? '', name: hit.split('/')[1] ?? '', stars: 1000 }] : [];
@@ -65,7 +65,11 @@ describe('reels cascade', () => {
   });
 
   it('falls back to hashtags when the LLM is off', async () => {
-    const result = await evaluateUrl(REEL, { github: github({ bun: 'oven-sh/bun' }), exec: exec('#bun'), now: () => NOW });
+    const result = await evaluateUrl(REEL, {
+      github: github({ bun: 'oven-sh/bun' }, '# Bun\n\nBun is a fast JavaScript runtime, bundler, test runner and package manager built for speed.'),
+      exec: exec('javascript runtime com bundler, test runner e package manager #bun'),
+      now: () => NOW,
+    });
     expect(result.tools[0]?.via).toContain('busca:#');
   });
 });

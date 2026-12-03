@@ -50,12 +50,12 @@ export const extractMediaText = async (url: string, opts: MediaOptions): Promise
   let ocr = '';
   try {
     // Instagram serves DASH (separate audio/video): prefer a muxed file, else merge best ≤720p video + audio.
-    const dlArgs = ['-f', 'b[height<=720][vcodec!=none][acodec!=none]/bv*[height<=720]+ba/b', '--merge-output-format', 'mp4', '--max-filesize', '80M', '--no-playlist', '--no-warnings', '-o', join(dir, 'video.%(ext)s')];
+    const dlArgs = ['-f', 'b[height<=720][vcodec!=none][acodec!=none]/bv*[height<=720]+ba/b', '--merge-output-format', 'mp4', '--max-filesize', '80M', '--no-playlist', '--playlist-items', '1', '--ignore-no-formats-error', '--no-warnings', '-o', join(dir, 'video.%(ext)s')];
     if (opts.cookies?.trim()) dlArgs.push('--cookies', opts.cookies.trim());
     dlArgs.push('--', url);
     await exec(opts.ytdlp || 'yt-dlp', dlArgs, 120_000);
     const video = (await readdir(dir)).find((f) => f.startsWith('video.'));
-    if (!video) throw new Error('vídeo não baixado');
+    if (!video) throw new Error('post sem vídeo (imagem ou carrossel sem vídeo no 1º slide)');
     const videoPath = join(dir, video);
 
     if (opts.whisperModel) {
