@@ -82,3 +82,54 @@ describe('helpers', () => {
       .toEqual(['booking', 'calendar', 'cloudflare', 'drive']);
   });
 });
+
+describe('HTML/emoji-styled READMEs', () => {
+  const HTML_README = [
+    '<h1 align="center"><img src="assets/icon.png" width="64">&nbsp; Toolx: Making ALL Software Agent-Native</h1>',
+    '',
+    '<div align="center"><a href="https://x"><img src="https://img.shields.io/badge/x"></a></div>',
+    '',
+    '<p align="center">',
+    '  <strong>Toolx: Making ALL Software Agent-Native</strong>',
+    '</p>',
+    '',
+    '<p align="center">',
+    "  <strong>Today's software serves humans. Toolx bridges the gap between AI agents and real software.</strong><br>",
+    '</p>',
+    '',
+    '## 🤔 Why Toolx?',
+    '',
+    '• **Structured** - Text commands match LLM format',
+    '',
+    '· **Lightweight** - Minimal overhead, works everywhere',
+    '',
+    '– **Self-Describing** - --help flags document themselves',
+    '',
+    '## 🚀 Quick Start',
+    '',
+    '```bash',
+    '# install',
+    'pip install toolx',
+    '```',
+  ].join('\n');
+
+  it('uses the HTML <h1> as title and skips intro paragraphs that repeat it', () => {
+    const d = digestReadme(HTML_README);
+    expect(d.title).toBe('Toolx: Making ALL Software Agent-Native');
+    expect(d.intro).toBe("Today's software serves humans. Toolx bridges the gap between AI agents and real software.");
+  });
+
+  it('does not repeat the GitHub description as the intro', () => {
+    const d = digestReadme(['# Toolx', '', 'A tool for agents.', '', 'Toolx turns any desktop app into a command line for AI agents.'].join('\n'), 'A tool for agents.');
+    expect(d.intro).toBe('Toolx turns any desktop app into a command line for AI agents.');
+  });
+
+  it('reads •, · and – bullets as features', () => {
+    expect(digestReadme(HTML_README).features).toEqual([
+      'Structured - Text commands match LLM format',
+      'Lightweight - Minimal overhead, works everywhere',
+      'Self-Describing - --help flags document themselves',
+    ]);
+    expect(digestReadme(HTML_README).gettingStarted?.steps).toEqual(['pip install toolx']);
+  });
+});

@@ -18,6 +18,9 @@ const MAX_STEPS = 5;
 
 const FEATURE_HEADING = /features?|funcionalidades|recursos|highlights|what (it|you) (does|get)|capabilities|why\b/i;
 const START_HEADING = /getting started|quick ?start|install|setup|deploy|self-?host|usage|how to (use|run)|como (usar|rodar|instalar)|instala|run it|running/i;
+/** List markers: markdown (-, *, +, 1.) and the unicode bullets common in emoji-styled READMEs. */
+const BULLET = String.raw`(?:[-*+•·–]|\d+\.)`;
+
 const SKIP_HEADING = /screenshots?|demo|license|licen[çc]a|contribut|sponsor|star history|acknowledg|credits|table of contents|toc\b/i;
 
 /** Removes HTML, images, badges and link syntax, keeping readable text. */
@@ -57,34 +60,59 @@ const splitSections = (markdown: string): { title: string | null; preamble: stri
       sections.push(current);
       continue;
     }
+    // Emoji/HTML-styled READMEs often open with <h1 align="center">Title</h1> instead of "# Title".
+    const htmlTitle = !inFence && !title && !current ? /<h1[^>]*>(.*?)<\/h1>/i.exec(raw) : null;
+    if (htmlTitle?.[1] && stripMarkdown(htmlTitle[1])) {
+      title = stripMarkdown(htmlTitle[1]);
+      continue;
+    }
     (current ? current.lines : preamble).push(raw);
   }
   return { title, preamble, sections };
 };
 
-/** First prose paragraph: skips HTML-only, badge-only, table and code lines. */
-const firstParagraph = (lines: string[]): string | null => {
-  const paragraph: string[] = [];
+const squash = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/** True when the paragraph only repeats the title/tagline (e.g. the <h1> text or the repo description). */
+const isRepeat = (paragraph: string, known: string[]): boolean => {
+  const p = squash(paragraph);
+  return known.some((k) => {
+    const s = squash(k);
+    return s.length > 0 && (p === s || s.includes(p));
+  });
+};
+
+/** First prose paragraph that is not just the title: skips HTML-only, badge-only, list, table and code lines. */
+const firstParagraph = (lines: string[], known: string[] = []): string | null => {
+  let paragraph: string[] = [];
   let inFence = false;
+  const flush = (): string | null => {
+    const text = paragraph.join(' ');
+    paragraph = [];
+    return text && !isRepeat(text, known) ? clip(text, MAX_INTRO) : null;
+  };
   for (const raw of lines) {
     if (/^\s*```/.test(raw)) {
       inFence = !inFence;
       continue;
     }
     if (inFence) continue;
-    const isStructural = /^\s*(\||[-*+]\s|\d+\.\s|>)/.test(raw);
+    const isStructural = new RegExp(String.raw`^\s*(\||${BULLET}\s|>)`).test(raw);
     const text = isStructural ? '' : stripMarkdown(raw);
     const meaningful = text.length >= 25 && /[a-zà-ú]{3,}/i.test(text);
     if (meaningful) paragraph.push(text);
-    else if (paragraph.length > 0) break;
+    else if (paragraph.length > 0) {
+      const found = flush();
+      if (found) return found;
+    }
   }
-  return paragraph.length > 0 ? clip(paragraph.join(' '), MAX_INTRO) : null;
+  return paragraph.length > 0 ? flush() : null;
 };
 
 const listItems = (lines: string[]): string[] =>
   lines
-    .filter((l) => /^\s{0,3}([-*+]|\d+\.)\s+/.test(l))
-    .map((l) => stripMarkdown(l.replace(/^\s*([-*+]|\d+\.)\s+/, '')))
+    .filter((l) => new RegExp(String.raw`^\s{0,3}${BULLET}\s+`).test(l))
+    .map((l) => stripMarkdown(l.replace(new RegExp(String.raw`^\s*${BULLET}\s+`), '')))
     .filter((t) => t.length > 2);
 
 /** Rows of a markdown table as "Col1: Col2" (header and separator removed). */
@@ -105,11 +133,13 @@ const codeLines = (lines: string[]): string[] => {
   return lines.slice(start + 1, end < 0 ? undefined : end).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
 };
 
-export const digestReadme = (markdown: string): ReadmeDigest => {
+/** `description` (the GitHub repo description) is only used to avoid repeating it as the intro. */
+export const digestReadme = (markdown: string, description?: string | null): ReadmeDigest => {
   const { title, preamble, sections } = splitSections(markdown);
   const content = sections.filter((s) => !SKIP_HEADING.test(s.heading));
+  const known = [title, description].filter((v): v is string => Boolean(v));
 
-  const intro = firstParagraph(preamble) ?? (content[0] ? firstParagraph(content[0].lines) : null);
+  const intro = firstParagraph(preamble, known) ?? (content[0] ? firstParagraph(content[0].lines, known) : null);
 
   const featureSection = content.find((s) => FEATURE_HEADING.test(s.heading));
   const featureSource = featureSection ? featureSection.lines : preamble;
