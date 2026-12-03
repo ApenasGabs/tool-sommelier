@@ -222,10 +222,10 @@ const resolveReel = async (url: string, caption: string, author: string | undefi
   return dedupe(guesses);
 };
 
-const explain = async (ref: RepoRef, ctx: Ctx): Promise<Explanation> => {
+const explain = async (ref: RepoRef, description: string | null, ctx: Ctx): Promise<Explanation> => {
   const readme = await readmeOf(ctx, ref);
   if (!readme) return { digest: null };
-  const explanation: Explanation = { digest: digestReadme(readme) };
+  const explanation: Explanation = { digest: digestReadme(readme, description) };
   if (ctx.deps.llm && ctx.deps.llm.provider !== 'none') {
     const summary = await summarizeReadme(ctx.deps.llm, readme, ctx.fetchFn).catch(() => null);
     if (summary) explanation.summary = summary;
@@ -276,7 +276,7 @@ export const evaluateUrl = async (input: string, deps: EvaluateDeps = {}): Promi
         confidence: ref.confidence,
         via: ref.via,
         evidence: ref.evidence ?? [],
-        explanation: await explain(ref, ctx),
+        explanation: await explain(ref, repo.description, ctx),
         health,
         fit,
         verdict: decideVerdict(health, fit, withProfile),
