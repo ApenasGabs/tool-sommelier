@@ -4,7 +4,7 @@ import type { GitHubClient } from '../src/github.js';
 import type { RepoRef } from '../src/types.js';
 import { makeRepo, NOW } from './fixtures.js';
 
-const fakeGithub = (searchResult: { owner: string; name: string; stars: number }[] = []): GitHubClient & { fetched: string[] } => {
+const fakeGithub = (searchResult: { owner: string; name: string; stars: number }[] = [], readme: string | null = null): GitHubClient & { fetched: string[] } => {
   const fetched: string[] = [];
   return {
     fetched,
@@ -12,7 +12,7 @@ const fakeGithub = (searchResult: { owner: string; name: string; stars: number }
       fetched.push(`${ref.owner}/${ref.name}`);
       return makeRepo({ fullName: `${ref.owner}/${ref.name}`, url: `https://github.com/${ref.owner}/${ref.name}` });
     },
-    getReadme: async () => null,
+    getReadme: async () => readme,
     searchRepos: async () => searchResult,
   };
 };
@@ -55,16 +55,29 @@ describe('evaluateUrl', () => {
     expect(result.tools.every((t) => t.confidence === 'high')).toBe(true);
   });
 
-  it('falls back to hashtag search with low confidence', async () => {
-    const github = fakeGithub([{ owner: 'oven-sh', name: 'bun', stars: 80000 }]);
+  it('falls back to hashtag search with low confidence when the README matches the post', async () => {
+    const github = fakeGithub([{ owner: 'oven-sh', name: 'bun', stars: 80000 }], '# Bun\n\nBun is a fast JavaScript runtime, bundler, test runner and package manager built for speed.');
     const result = await evaluateUrl('https://www.instagram.com/reel/AbCdE123/', {
       github,
       fetchFn: noFetch,
-      exec: reelExec('runtime absurdo #bun #programacao'),
+      exec: reelExec('javascript runtime absurdo: bundler, test runner e package manager num só #bun #programacao'),
       now: () => NOW,
     });
     expect(result.tools[0]?.repo.fullName).toBe('oven-sh/bun');
     expect(result.tools[0]?.confidence).toBe('low');
+    expect(result.tools[0]?.evidence.join(' ')).toContain('README bate com o post');
+  });
+
+  it('drops a hashtag guess whose README has nothing to do with the post (e.g. #nocode)', async () => {
+    const github = fakeGithub([{ owner: 'kelseyhightower', name: 'nocode', stars: 60000 }], 'No code is the best way to write secure and reliable applications.');
+    const result = await evaluateUrl('https://www.instagram.com/reel/AbCdE123/', {
+      github,
+      fetchFn: noFetch,
+      exec: reelExec('deixa o assistente controlar qualquer software do computador #nocode #automacao'),
+      now: () => NOW,
+    });
+    expect(result.tools).toEqual([]);
+    expect(result.warnings.join(' ')).toContain('não achei');
   });
 
   it('warns when the caption has nothing useful', async () => {

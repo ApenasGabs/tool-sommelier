@@ -206,7 +206,17 @@ const resolveReel = async (url: string, caption: string, author: string | undefi
   const guesses: ResolvedRepo[] = [];
   for (const tag of extractHashtagHints(caption).slice(0, 2)) {
     const top = (await ctx.github.searchRepos(tag, 3).catch(() => []))[0];
-    if (top) guesses.push({ owner: top.owner, name: top.name, confidence: 'low', via: `busca:#${tag}`, evidence: [`hashtag #${tag}`] });
+    if (!top) continue;
+    // A hashtag alone is weak evidence: keep the guess only when its README talks about the same things as the post.
+    const shared = sharedTerms(allText, (await readmeOf(ctx, top)) ?? '');
+    if (shared.length < MIN_SHARED_TERMS) continue;
+    guesses.push({
+      owner: top.owner,
+      name: top.name,
+      confidence: 'low',
+      via: `busca:#${tag}`,
+      evidence: [`hashtag #${tag}`, `README bate com o post em ${shared.length} termos (${shared.slice(0, 4).join(', ')})`],
+    });
   }
   if (guesses.length === 0) ctx.warnings.push('não achei link, nome de ferramenta nem hashtag útil no post');
   return dedupe(guesses);
