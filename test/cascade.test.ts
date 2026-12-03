@@ -13,7 +13,7 @@ const github = (search: Record<string, string> = {}, readme: string | null = nul
   },
 });
 
-const exec = (caption: string, transcript = '') => async (file: string, args: string[]): Promise<string> => {
+const exec = (caption: string, transcript = '', ocr = '') => async (file: string, args: string[]): Promise<string> => {
   if (file === 'yt-dlp' && args.includes('--dump-json')) return JSON.stringify({ description: caption, uploader_id: 'dev' });
   if (file === 'yt-dlp') {
     await writeFile((args[args.indexOf('-o') + 1] ?? '').replace('%(ext)s', 'mp4'), 'v');
@@ -28,6 +28,7 @@ const exec = (caption: string, transcript = '') => async (file: string, args: st
     await writeFile(`${args[args.indexOf('-of') + 1]}.txt`, transcript);
     return '';
   }
+  if (file === 'tesseract') return ocr;
   return '';
 };
 
@@ -71,5 +72,39 @@ describe('reels cascade', () => {
       now: () => NOW,
     });
     expect(result.tools[0]?.via).toContain('busca:#');
+  });
+});
+
+describe('GitHub header read from the screen', () => {
+  const OCR = 'NUNCA MAIS FIQUE\nSEM LIMITE NO CLAUDE\nO tashfeenahmed /\nfreellmapi\n10.1 billion tokens per month.\n87 free LLM providers.';
+  const FREELLM_README = '# FreeLLMAPI\n\n10.1 billion tokens per month. 87 free LLM providers behind one OpenAI-compatible endpoint, with smart routing.';
+  const readmes = (byRepo: Record<string, string>): GitHubClient => ({
+    getRepo: async (ref) => makeRepo({ fullName: `${ref.owner}/${ref.name}` }),
+    getReadme: async (ref) => byRepo[`${ref.owner}/${ref.name}`] ?? null,
+    searchRepos: async () => [],
+  });
+
+  it('resolves "owner / repo" shown on screen when the README matches the post', async () => {
+    const result = await evaluateUrl(REEL, {
+      github: readmes({ 'tashfeenahmed/freellmapi': FREELLM_README }),
+      exec: exec('nunca mais fique sem limite no claude', 'você ganha 10 bilhões de tokens', OCR),
+      media: { whisperModel: '/m.bin' },
+      now: () => NOW,
+    });
+    expect(result.tools.map((t) => t.repo.fullName)).toEqual(['tashfeenahmed/freellmapi']);
+    expect(result.tools[0]?.confidence).toBe('high');
+    expect(result.tools[0]?.via).toBe('tela → github');
+  });
+
+  it('drops the header when the repo does not exist or its README is unrelated', async () => {
+    for (const byRepo of [{}, { 'tashfeenahmed/freellmapi': '# Cooking\n\nRecipes for pasta and pizza at home.' }]) {
+      const result = await evaluateUrl(REEL, {
+        github: readmes(byRepo),
+        exec: exec('nunca mais fique sem limite no claude', '', OCR),
+        media: { whisperModel: '/m.bin' },
+        now: () => NOW,
+      });
+      expect(result.tools).toEqual([]);
+    }
   });
 });

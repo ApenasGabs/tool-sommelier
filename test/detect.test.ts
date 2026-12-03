@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectLinks, extractHashtagHints } from '../src/detect.js';
+import { detectLinks, detectRepoHeaders, extractHashtagHints } from '../src/detect.js';
 
 describe('detectLinks', () => {
   it('detects github, instagram, npm and pypi links and dedupes', () => {
@@ -26,5 +26,16 @@ describe('detectLinks', () => {
 describe('extractHashtagHints', () => {
   it('keeps specific hashtags and drops generic ones', () => {
     expect(extractHashtagHints('#programacao #dev #supabase #Bun #ia')).toEqual(['supabase', 'bun']);
+  });
+});
+
+describe('detectRepoHeaders', () => {
+  it('finds GitHub "owner / repo" headers, including a line break between the parts', () => {
+    expect(detectRepoHeaders('O tashfeenahmed /\nfreellmapi\n10.1 billion tokens')).toEqual([{ owner: 'tashfeenahmed', name: 'freellmapi' }]);
+    expect(detectRepoHeaders('HKUDS / CLI-Anything')).toEqual([{ owner: 'HKUDS', name: 'CLI-Anything' }]);
+  });
+
+  it('ignores dates, units, fractions and plain a/b without spaces', () => {
+    expect(detectRepoHeaders('10 / 12 às 20h, 120 km / h, 50/60, and / or, input/output')).toEqual([]);
   });
 });
