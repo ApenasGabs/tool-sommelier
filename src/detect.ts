@@ -61,3 +61,28 @@ export const extractHashtagHints = (text: string): string[] => {
   }
   return hints.slice(0, 5);
 };
+
+/** Units and words that show up as "x / y" on screen but are never GitHub owners. */
+const HEADER_STOP = new Set(['km', 'm', 'h', 'kg', 'g', 'mb', 'gb', 'tb', 'ms', 's', 'and', 'or', 'e', 'ou', 'per', 'por', 'vs', 'http', 'https']);
+
+/**
+ * GitHub page headers read by OCR: "owner / repo", with spaces around the slash and often a line
+ * break between the parts. Plain "a/b" without spaces is ignored here (too ambiguous on screen);
+ * full github.com links are handled by detectLinks().
+ */
+export const detectRepoHeaders = (text: string, limit = 3): { owner: string; name: string }[] => {
+  const re = /(?<![\w./-])([A-Za-z0-9][A-Za-z0-9-]{0,38})([ \t]*(?:\n[ \t|]*)?)\/([ \t]*(?:\n[ \t|]*)?)([A-Za-z0-9._-]{2,100})/g;
+  const found: { owner: string; name: string }[] = [];
+  for (const m of text.matchAll(re)) {
+    const [, owner = '', before = '', after = '', rawName = ''] = m;
+    if (!/\s/.test(before + after)) continue;
+    const name = rawName.replace(/[.]+$/, '');
+    if (/^\d+$/.test(owner) || !/[A-Za-z]/.test(name) || name.length < 2) continue;
+    if (HEADER_STOP.has(owner.toLowerCase()) || HEADER_STOP.has(name.toLowerCase())) continue;
+    if (!found.some((f) => f.owner.toLowerCase() === owner.toLowerCase() && f.name.toLowerCase() === name.toLowerCase())) {
+      found.push({ owner, name });
+    }
+    if (found.length >= limit) break;
+  }
+  return found;
+};

@@ -1,4 +1,4 @@
-import { detectLinks, extractHashtagHints } from './detect.js';
+import { detectLinks, detectRepoHeaders, extractHashtagHints } from './detect.js';
 import { extractMediaText, type MediaOptions } from './extract/media.js';
 import { fetchReelMetadata, type ExecFileFn } from './extract/reels.js';
 import { fitRepo } from './fit.js';
@@ -92,6 +92,25 @@ const directFromText = async (text: string, ctx: Ctx, where?: string): Promise<R
   return dedupe(where ? repos.map((r) => ({ ...r, via: `${where} → ${r.via}`, evidence: [`link encontrado no ${where}`] })) : repos);
 };
 
+/** "owner / repo" read from the screen: kept only when the repo exists and its README matches the post. */
+const repoHeadersFromScreen = async (ocr: string, postText: string, ctx: Ctx): Promise<ResolvedRepo[]> => {
+  const accepted: ResolvedRepo[] = [];
+  for (const header of detectRepoHeaders(ocr)) {
+    const ref = { owner: header.owner, name: header.name };
+    const readme = await readmeOf(ctx, ref);
+    if (!readme) continue;
+    const shared = sharedTerms(postText, readme);
+    if (shared.length < MIN_SHARED_TERMS) continue;
+    accepted.push({
+      ...ref,
+      confidence: 'high',
+      via: 'tela → github',
+      evidence: [`"${header.owner} / ${header.name}" na tela`, `README bate com o post em ${shared.length} termos (${shared.slice(0, 4).join(', ')})`],
+    });
+  }
+  return accepted;
+};
+
 /**
  * Searches GitHub for each candidate name and picks, among repositories with a matching name,
  * the one whose README shares the most vocabulary with the post (homonyms are common).
@@ -179,6 +198,8 @@ const resolveReel = async (url: string, caption: string, author: string | undefi
     ocr = media.ocr;
     const fromMediaLinks = await directFromText([transcript, ocr].join('\n'), ctx, 'vídeo');
     if (fromMediaLinks.length > 0) return fromMediaLinks;
+    const fromScreen = await repoHeadersFromScreen(ocr, [caption, transcript, ocr].join('\n'), ctx);
+    if (fromScreen.length > 0) return fromScreen;
   }
 
   const allText = [caption, transcript, ocr].filter(Boolean).join('\n');
