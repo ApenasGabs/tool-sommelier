@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectLinks, detectRepoHeaders, extractHashtagHints } from '../src/detect.js';
+import { detectLinks, detectOcrRepoRefs, detectRepoHeaders, extractHashtagHints } from '../src/detect.js';
 
 describe('detectLinks', () => {
   it('detects github, instagram, npm and pypi links and dedupes', () => {
@@ -37,5 +37,12 @@ describe('detectRepoHeaders', () => {
 
   it('ignores dates, units, fractions and plain a/b without spaces', () => {
     expect(detectRepoHeaders('10 / 12 às 20h, 120 km / h, 50/60, and / or, input/output')).toEqual([]);
+  });
+});
+
+describe('detectOcrRepoRefs', () => {
+  it('detects compact owner/repo in OCR while ignoring URLs and common word pairs', () => {
+    const text = '/plugin marketplace add clipy-recorder/clipy\nExplore it here: https://osp.fyi/happier\ninput/output';
+    expect(detectOcrRepoRefs(text)).toEqual([{ owner: 'clipy-recorder', name: 'clipy' }]);
   });
 });

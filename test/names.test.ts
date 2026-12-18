@@ -25,6 +25,15 @@ describe('extractNameCandidates', () => {
   it('excludes the author handle and platforms', () => {
     expect(extractNameCandidates(['siga o DevGuy no GitHub e Cloudflare'], ['devguy'])).toEqual([]);
   });
+
+  it('captures sentence-start names with descriptive verbs and CTA short-link slugs', () => {
+    const happier = extractNameCandidates(['Happier lets you orchestrate 100+ coding agents.\nExplore it here: osp.fyi/happier'], []);
+    expect(happier.map((c) => c.name.toLowerCase())).toContain('happier');
+
+    const clipy = extractNameCandidates(['Clipy records your terminal sessions cleanly. It lets you share fast.'], []);
+    expect(clipy.map((c) => c.name)).toContain('Clipy');
+    expect(clipy.map((c) => c.name)).not.toContain('It');
+  });
 });
 
 describe('nameMatches', () => {

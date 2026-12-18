@@ -110,10 +110,23 @@ export interface SourceInfo {
   caption?: string;
 }
 
+export interface PostOverview {
+  /** Clean caption, OCR excerpt, or LLM summary describing what the post is about. */
+  summary: string;
+  /** Optional spoken excerpt from the video transcript when caption is short or missing. */
+  transcriptExcerpt?: string;
+  /** Set when synthesized by the LLM (already in pt-BR). */
+  generatedByLlm?: boolean;
+  /** Message copy only: set when the overview excerpts were machine-translated. */
+  translatedBy?: string;
+}
+
 export interface EvaluationResult {
   input: string;
   source: SourceInfo;
   tools: ToolEvaluation[];
+  /** Descriptive fallback when no GitHub tool could be identified. */
+  postOverview?: PostOverview;
   warnings: string[];
   evaluatedAt: string;
   durationMs: number;

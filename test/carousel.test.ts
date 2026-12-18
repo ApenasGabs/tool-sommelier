@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { extractMediaText } from '../src/extract/media.js';
 import { fetchReelMetadata } from '../src/extract/reels.js';
@@ -22,6 +23,49 @@ describe('carousel / image posts', () => {
 
   it('fails clearly when yt-dlp returns no metadata at all', async () => {
     await expect(fetchReelMetadata('https://www.instagram.com/p/x12345/', async () => '')).rejects.toThrow('metadados');
+  });
+
+  it('does not append generic title when description is present, falling back to title only when empty', async () => {
+    const withDesc = await fetchReelMetadata('https://www.instagram.com/p/x1/', async () =>
+      JSON.stringify({ description: 'Happier lets you orchestrate agents.', title: 'Video by githubprojects', uploader_id: 'githubprojects' }),
+    );
+    expect(withDesc.caption).toBe('Happier lets you orchestrate agents.');
+
+    const noDesc = await fetchReelMetadata('https://www.instagram.com/p/x2/', async () =>
+      JSON.stringify({ description: '', title: 'Video by githubprojects', uploader_id: 'githubprojects' }),
+    );
+    expect(noDesc.caption).toBe('Video by githubprojects');
+  });
+
+  it('falls back to image/carousel slides OCR when yt-dlp finds no video formats', async () => {
+    const calls: string[][] = [];
+    const exec = async (file: string, args: string[]): Promise<string> => {
+      calls.push([file, ...args]);
+      if (file === 'yt-dlp' && !args.includes('--write-thumbnail')) {
+        throw new Error('ERROR: [Instagram] DgfyXEVT4h7: No video formats found!');
+      }
+      if (file === 'yt-dlp' && args.includes('--write-thumbnail')) {
+        const out = args[args.indexOf('-o') + 1] ?? '';
+        await writeFile(out.replace('%(autonumber)02d.%(ext)s', '01.png'), 'png1');
+        await writeFile(out.replace('%(autonumber)02d.%(ext)s', '02.png'), 'png2');
+        await writeFile(out.replace('%(autonumber)02d.%(ext)s', '03.png'), 'png3');
+        return '';
+      }
+      if (file === 'tesseract') {
+        const img = args[0] ?? '';
+        if (img.endsWith('01.png')) return 'happier - control room';
+        if (img.endsWith('02.png')) return 'happier - control room';
+        return '/plugin marketplace add clipy-recorder/clipy';
+      }
+      throw new Error(`unexpected ${file}`);
+    };
+
+    const media = await extractMediaText('https://www.instagram.com/p/DgfyXEVT4h7/', { exec, maxSlides: 8 });
+    expect(media.source).toBe('image');
+    expect(media.ocr).toBe('happier - control room\n/plugin marketplace add clipy-recorder/clipy');
+    expect(media.skipped).toEqual([]);
+    const thumbCall = calls.find((c) => c.includes('--write-thumbnail'));
+    expect(thumbCall).toEqual(expect.arrayContaining(['--skip-download', '--convert-thumbnails', 'png', '--playlist-items', '1:8']));
   });
 
   it('downloads only the first slide and reports image-only posts as skipped', async () => {

@@ -15,12 +15,22 @@ const STRONG_PATTERNS: RegExp[] = [
   new RegExp(String.raw`\b(?:[Cc]alled|[Nn]amed|[Cc]heck out|[Mm]eet|[Ii]ntroducing|[Tt]ry)\s+` + NAME, 'g'),
 ];
 
+/** Sentence/paragraph start followed by a descriptive tool verb (e.g. "Happier lets you...", "Clipy records..."). */
+const SENTENCE_VERB_RE =
+  /(?:^|[.!?\n]\s*)\s*([A-Z][\w.+-]{2,30})\s+(?:lets|allows|enables|records|captures|turns|converts|helps|makes|builds|runs|automates|orchestrates|manages|tracks|monitors|generates|creates|deploys|connects|syncs|is\s+(?:an?|the)\s+(?:open[- ]source|free|local|fast|lightweight|simple|new|ai|cli|tool|app|library|framework|platform)|deixa|permite|grava|transforma|converte|ajuda|cria|roda|automatiza|orquestra|gerencia|conecta|é\s+um[a]?\s+(?:ferramenta|projeto|app|biblioteca|plataforma))\b/gm;
+
+/** Short-link slug after a CTA (e.g. "Explore it here: osp.fyi/happier") — used as a text candidate only, never fetched. */
+const CTA_SLUG_RE =
+  /\b(?:explore(?:\s+it)?(?:\s+here)?|try(?:\s+it)?(?:\s+here)?|check(?:\s+it)?(?:\s+out)?|available\s+at|get\s+it(?:\s+at)?|download(?:\s+at)?|acesse|veja(?:\s+em)?|baixe(?:\s+em)?|confira(?:\s+em)?|link)\s*[:\-]?\s*(?:https?:\/\/)?(?!(?:www\.)?(?:github\.com|instagram\.com|npmjs\.com|pypi\.org|youtube\.com|youtu\.be)\b)[a-z0-9.-]+\.[a-z]{2,10}\/([A-Za-z0-9][A-Za-z0-9._-]{2,30})\b/gi;
+
 /** Platforms and generic words that are rarely "the tool" a post is about. */
 const STOP_NAMES = new Set(
   ('google workspace gmail microsoft outlook office cloudflare github gitlab instagram whatsapp youtube tiktok facebook meta ' +
     'twitter linkedin amazon aws apple iphone android windows linux macos mac chrome firefox safari openai chatgpt gpt claude ' +
-    'gemini vercel netlify docker internet brasil você voce eu ele ela se comente comenta salva salve segue siga link direct ' +
-    'the this that and you your free open source oss api app ai ia code mcp mcps').split(' '),
+    'gemini vercel netlify docker internet brasil você voce eu ele ela eles elas se comente comenta salva salve segue siga link direct ' +
+    'the this that these those they we he she it here there what which who how when where why now just also even only more most ' +
+    'some many all each every both few other another such isso isto aqui agora tudo cada outro outra mais menos quem como onde quando ' +
+    'and you your free open source oss api app ai ia code mcp mcps').split(' '),
 );
 
 const normalize = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -49,6 +59,12 @@ export const extractNameCandidates = (texts: string[], exclude: string[] = [], l
     if (!text) continue;
     for (const pattern of STRONG_PATTERNS) {
       for (const m of text.matchAll(pattern)) if (m[1]) add(m[1], 3, `citado como "${m[0].trim()}"`);
+    }
+    for (const m of text.matchAll(SENTENCE_VERB_RE)) {
+      if (m[1]) add(m[1], 3, `descrito em "${m[0].trim()}"`);
+    }
+    for (const m of text.matchAll(CTA_SLUG_RE)) {
+      if (m[1]) add(m[1], 3, `citado em "${m[0].trim()}"`);
     }
     for (const m of text.matchAll(/\b([A-Z][A-Za-z0-9]+(?:-[A-Z][A-Za-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+|[a-z]+[A-Z][A-Za-z0-9]+|[A-Za-z]+\d+[A-Za-z0-9]*|[A-Za-z][\w-]*\.(?:js|ai|dev|io|sh|py))\b/g)) {
       if (m[1]) add(m[1], 2, 'nome com formato de projeto');

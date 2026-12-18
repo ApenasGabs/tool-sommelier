@@ -233,4 +233,57 @@ describe('translateMessage (delivery step only)', () => {
     expect(await translateMessage(empty, MM, fetchFn)).toBe(empty);
     expect(fetchFn.calls).toEqual([]);
   });
+
+  it('translates postOverview when tools.length === 0 and renders it cleanly in pt-BR and en', async () => {
+    const fetchFn = fakeMyMemory();
+    const original: EvaluationResult = {
+      input: 'https://www.instagram.com/reel/DhA3GAsN2dR/',
+      source: { kind: 'instagram', url: 'https://www.instagram.com/reel/DhA3GAsN2dR/', author: 'eduardocavalcanti' },
+      tools: [],
+      postOverview: {
+        summary: 'Building autonomous agents in production.',
+        transcriptExcerpt: 'I will need infinite tokens for this workflow.',
+      },
+      warnings: [],
+      evaluatedAt: '2026-11-30T00:00:00Z',
+      durationMs: 1,
+    };
+    const snapshot = JSON.parse(JSON.stringify(original)) as unknown;
+    const translated = await translateMessage(original, MM, fetchFn);
+    expect(original).toEqual(snapshot);
+    expect(translated.postOverview).toEqual({
+      summary: 'PT:Building autonomous agents in production.',
+      transcriptExcerpt: 'PT:I will need infinite tokens for this workflow.',
+      translatedBy: 'mymemory',
+    });
+
+    const ptText = renderText(translated, 'pt-BR');
+    expect(ptText).toContain('📝 Do que o post fala');
+    expect(ptText).toContain('PT:Building autonomous agents in production.');
+    expect(ptText).toContain('🎙️ Na fala do vídeo');
+    expect(ptText).toContain('PT:I will need infinite tokens for this workflow.');
+    expect(ptText).toContain('🌐 Resumo do post com tradução automática (mymemory)');
+
+    const enText = renderText(original, 'en');
+    expect(enText).toContain('📝 What the post is about');
+    expect(enText).toContain('🎙️ In the video speech');
+  });
+
+  it('skips translating postOverview when generatedByLlm is true', async () => {
+    const fetchFn = fakeMyMemory();
+    const llmResult: EvaluationResult = {
+      input: 'https://www.instagram.com/reel/DhA3GAsN2dR/',
+      source: { kind: 'instagram', url: 'https://www.instagram.com/reel/DhA3GAsN2dR/' },
+      tools: [],
+      postOverview: {
+        summary: 'O post apresenta um agente autônomo no WhatsApp.',
+        generatedByLlm: true,
+      },
+      warnings: [],
+      evaluatedAt: '2026-11-30T00:00:00Z',
+      durationMs: 1,
+    };
+    expect(await translateMessage(llmResult, MM, fetchFn)).toBe(llmResult);
+    expect(fetchFn.calls).toEqual([]);
+  });
 });
