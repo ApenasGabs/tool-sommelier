@@ -9,4 +9,12 @@ export { translateTexts, translateDigest, translateMessage, translateConfigFromE
 export { loadProfile, parseProfile } from './profile.js';
 export { signPayload, verifySignature, SIGNATURE_HEADER } from './webhook.js';
 export { createSommelierServer, configFromEnv } from './server.js';
+export {
+  createAppJwt,
+  createDevpediaSync,
+  devpediaConfigFromEnv,
+  formatDevpediaIssueBody,
+  findExistingIssue,
+  appendDevpediaFooter,
+} from './devpedia.js';
 export type * from './types.js';
