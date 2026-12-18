@@ -10,7 +10,8 @@ export interface RenderOptions {
 type LabelKey =
   | VerdictLevel
   | 'title' | 'from' | 'what' | 'features' | 'start' | 'signals' | 'found' | 'fit' | 'alerts'
-  | 'lowConfidence' | 'noTools' | 'noReadme' | 'pushed' | 'noLicense' | 'translated';
+  | 'lowConfidence' | 'noTools' | 'noReadme' | 'pushed' | 'noLicense' | 'translated'
+  | 'postOverview' | 'transcriptExcerpt' | 'overviewTranslated';
 type Labels = Record<LabelKey, string>;
 
 const LABELS: Record<Locale, Labels> = {
@@ -33,6 +34,9 @@ const LABELS: Record<Locale, Labels> = {
     pushed: 'último push há',
     noLicense: 'sem licença',
     translated: '🌐 Trechos do README com tradução automática',
+    postOverview: '📝 Do que o post fala',
+    transcriptExcerpt: '🎙️ Na fala do vídeo',
+    overviewTranslated: '🌐 Resumo do post com tradução automática',
   },
   en: {
     green: '🟢 Worth trying',
@@ -53,6 +57,9 @@ const LABELS: Record<Locale, Labels> = {
     pushed: 'last push',
     noLicense: 'no license',
     translated: '🌐 README excerpts machine-translated',
+    postOverview: '📝 What the post is about',
+    transcriptExcerpt: '🎙️ In the video speech',
+    overviewTranslated: '🌐 Post overview machine-translated',
   },
 };
 
@@ -105,12 +112,25 @@ const renderTool = (tool: ToolEvaluation, l: Labels, opts: RenderOptions, now: D
   return lines.join('\n');
 };
 
+const renderNoTools = (result: EvaluationResult, l: Labels): string[] => {
+  const lines = [l.noTools];
+  const overview = result.postOverview;
+  if (!overview) return lines;
+  lines.push('', l.postOverview, overview.summary);
+  if (overview.transcriptExcerpt) lines.push('', l.transcriptExcerpt, overview.transcriptExcerpt);
+  if (overview.translatedBy && !overview.generatedByLlm) lines.push('', `${l.overviewTranslated} (${overview.translatedBy})`);
+  return lines;
+};
+
 export const renderText = (result: EvaluationResult, locale: Locale = 'pt-BR', opts: RenderOptions = {}): string => {
   const l = LABELS[locale];
   const now = new Date(result.evaluatedAt);
   const header = [l.title];
   if (result.source.author) header.push(`${l.from} @${result.source.author}`);
-  const body = result.tools.length === 0 ? [l.noTools] : [result.tools.map((t) => renderTool(t, l, opts, now)).join('\n\n———\n\n')];
+  const body =
+    result.tools.length === 0
+      ? renderNoTools(result, l)
+      : [result.tools.map((t) => renderTool(t, l, opts, now)).join('\n\n———\n\n')];
   return [...header, '', ...body, ...result.warnings.map((w) => `⚠️ ${w}`)].join('\n').trim();
 };
 

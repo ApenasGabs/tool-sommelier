@@ -61,7 +61,7 @@ export const fetchReelMetadata = async (
     });
   const info = entries.find((e) => e.description?.trim()) ?? entries[0];
   if (!info) throw new Error('yt-dlp não devolveu metadados do post');
-  const caption = [info.description, info.title].filter((v): v is string => Boolean(v)).join('\n');
+  const caption = info.description?.trim() ? info.description.trim() : (info.title?.trim() ?? '');
   const author = info.channel || info.uploader_id || info.uploader || undefined;
   return { url: info.webpage_url || url, author: author ?? undefined, caption };
 };

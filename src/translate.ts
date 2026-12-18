@@ -1,4 +1,4 @@
-import type { EvaluationResult, FetchFn, ReadmeDigestData, ToolEvaluation } from './types.js';
+import type { EvaluationResult, FetchFn, PostOverview, ReadmeDigestData, ToolEvaluation } from './types.js';
 
 /** Free machine translation used when the LLM is off, so the message is not left in English. */
 export type TranslateProvider = 'none' | 'mymemory' | 'libretranslate';
@@ -247,6 +247,23 @@ const translateTool = async (cfg: TranslateConfig, tool: ToolEvaluation, fetchFn
   return { ...tool, explanation: next };
 };
 
+const translatePostOverview = async (
+  cfg: TranslateConfig,
+  overview: PostOverview,
+  fetchFn: FetchFn,
+): Promise<PostOverview> => {
+  if (overview.generatedByLlm) return overview;
+  const input = [overview.summary, overview.transcriptExcerpt ?? ''];
+  const { texts, translated } = await translateTexts(cfg, input, fetchFn);
+  if (!translated) return overview;
+  return {
+    ...overview,
+    summary: texts[0] ?? overview.summary,
+    ...(overview.transcriptExcerpt !== undefined ? { transcriptExcerpt: texts[1] ?? overview.transcriptExcerpt } : {}),
+    translatedBy: cfg.provider,
+  };
+};
+
 /**
  * Delivery step, not analysis: returns a copy of the result where only the excerpts the message
  * will show are translated. The evaluation itself (and the JSON result) stays in the original language.
@@ -256,7 +273,12 @@ export const translateMessage = async (
   cfg: TranslateConfig | undefined,
   fetchFn: FetchFn = fetch,
 ): Promise<EvaluationResult> => {
-  if (!isTranslateEnabled(cfg) || result.tools.length === 0) return result;
+  if (!isTranslateEnabled(cfg)) return result;
+  if (result.tools.length === 0) {
+    if (!result.postOverview) return result;
+    const postOverview = await translatePostOverview(cfg, result.postOverview, fetchFn);
+    return postOverview === result.postOverview ? result : { ...result, postOverview };
+  }
   const tools: ToolEvaluation[] = [];
   for (const tool of result.tools) tools.push(await translateTool(cfg, tool, fetchFn));
   return { ...result, tools };

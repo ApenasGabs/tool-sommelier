@@ -108,3 +108,142 @@ describe('GitHub header read from the screen', () => {
     }
   });
 });
+
+describe('image/carousel OCR and postOverview fallback (GH #14)', () => {
+  const imageExec = (caption: string, slidesOcr: string[], transcript = '') =>
+    async (file: string, args: string[]): Promise<string> => {
+      if (file === 'yt-dlp' && args.includes('--dump-json')) {
+        return JSON.stringify({ description: caption, uploader_id: 'githubprojects' });
+      }
+      if (file === 'yt-dlp' && args.includes('--write-thumbnail')) {
+        const out = args[args.indexOf('-o') + 1] ?? '';
+        for (let i = 0; i < slidesOcr.length; i++) {
+          await writeFile(out.replace('%(autonumber)02d.%(ext)s', String(i + 1).padStart(2, '0') + '.png'), 'png');
+        }
+        return '';
+      }
+      if (file === 'yt-dlp') {
+        if (transcript) {
+          await writeFile((args[args.indexOf('-o') + 1] ?? '').replace('%(ext)s', 'mp4'), 'v');
+          return '';
+        }
+        throw new Error('No video formats found!');
+      }
+      if (file === 'ffmpeg') {
+        const target = args.at(-1) ?? '';
+        await writeFile(target.endsWith('.wav') ? target : target.replace('%02d', '01'), 'x');
+        return '';
+      }
+      if (file === 'whisper-cli') {
+        await writeFile(`${args[args.indexOf('-of') + 1]}.txt`, transcript);
+        return '';
+      }
+      if (file === 'tesseract') {
+        const match = /(\d+)\.png$/.exec(args[0] ?? '');
+        const idx = match ? Number(match[1]) - 1 : 0;
+        return slidesOcr[idx] ?? '';
+      }
+      return '';
+    };
+
+  it('identifies compact owner/repo from image carousel OCR (Clipy case)', async () => {
+    const clipyReadme =
+      '# Clipy\n\nClipy records terminal and Claude Code sessions cleanly and packages them as shareable clips.';
+    const gh: GitHubClient = {
+      getRepo: async (ref) => makeRepo({ fullName: `${ref.owner}/${ref.name}` }),
+      getReadme: async (ref) => (`${ref.owner}/${ref.name}` === 'clipy-recorder/clipy' ? clipyReadme : null),
+      searchRepos: async () => [],
+    };
+    const result = await evaluateUrl('https://www.instagram.com/p/DgYBCUeSikB/', {
+      github: gh,
+      exec: imageExec('Clipy records Claude Code terminal sessions cleanly.', [
+        'clipy + Claude Code',
+        '/plugin marketplace add clipy-recorder/clipy',
+      ]),
+      media: {},
+      now: () => NOW,
+    });
+    expect(result.tools.map((t) => t.repo.fullName)).toEqual(['clipy-recorder/clipy']);
+    expect(result.tools[0]?.via).toBe('imagem → github');
+    expect(result.warnings.some((w) => w.includes('No video formats found'))).toBe(false);
+  });
+
+  it('identifies tool from sentence-start verb + CTA slug + carousel OCR (Happier case)', async () => {
+    const happierReadme =
+      '# Happier\n\nThe multi-device control room to orchestrate teams of 100+ coding agents from anywhere.';
+    const gh: GitHubClient = {
+      getRepo: async (ref) => makeRepo({ fullName: `${ref.owner}/${ref.name}` }),
+      getReadme: async (ref) => (`${ref.owner}/${ref.name}` === 'slopus/happier' ? happierReadme : null),
+      searchRepos: async (term) => (term.toLowerCase() === 'happier' ? [{ owner: 'slopus', name: 'happier', stars: 3200 }] : []),
+    };
+    const result = await evaluateUrl('https://www.instagram.com/p/DgfyXEVT4h7/', {
+      github: gh,
+      exec: imageExec('Happier lets you orchestrate coding agents from anywhere. Explore it here: osp.fyi/happier', [
+        'README\nhappier — The multi-device control room to orchestrate teams of 100+ coding agents',
+      ]),
+      media: {},
+      now: () => NOW,
+    });
+    expect(result.tools.map((t) => t.repo.fullName)).toEqual(['slopus/happier']);
+    expect(result.tools[0]?.confidence).toBe('high');
+  });
+
+  it('builds deterministic postOverview with transcriptExcerpt when tools.length === 0 and caption is short', async () => {
+    const result = await evaluateUrl(REEL, {
+      github: github(),
+      exec: imageExec(
+        'Vou precisar de tokens infinitos #ia #dev #agentes',
+        [],
+        'Eu configurei um agente autônomo no WhatsApp para responder clientes e executar tarefas no servidor.',
+      ),
+      media: { whisperModel: '/m.bin' },
+      now: () => NOW,
+    });
+    expect(result.tools).toEqual([]);
+    expect(result.postOverview).toEqual({
+      summary: 'Vou precisar de tokens infinitos',
+      transcriptExcerpt: 'Eu configurei um agente autônomo no WhatsApp para responder clientes e executar tarefas no servidor.',
+    });
+  });
+
+  it('falls back to readable OCR lines for postOverview on image-only posts without caption', async () => {
+    const result = await evaluateUrl('https://www.instagram.com/p/ImgOnly123/', {
+      github: github(),
+      exec: imageExec('', ['/// ###', 'Como organizar agentes de IA em produção sem estourar custos']),
+      media: {},
+      now: () => NOW,
+    });
+    expect(result.tools).toEqual([]);
+    expect(result.postOverview?.summary).toBe('Como organizar agentes de IA em produção sem estourar custos');
+  });
+
+  it('uses LLM summarizePostOverview when LLM is enabled and tools.length === 0', async () => {
+    const fetchFn = async (): Promise<Response> =>
+      Response.json({
+        message: {
+          content: JSON.stringify({
+            tools: [],
+          }),
+        },
+      });
+    let call = 0;
+    const llmFetch = async (): Promise<Response> => {
+      call++;
+      if (call === 1) return Response.json({ message: { content: '{"tools":[]}' } });
+      return Response.json({ message: { content: '{"summary":"O post mostra um fluxo de automação no WhatsApp com alto consumo de tokens."}' } });
+    };
+    const result = await evaluateUrl(REEL, {
+      github: github(),
+      exec: exec('Vou precisar de tokens infinitos'),
+      llm: { provider: 'ollama', baseUrl: 'http://o', model: 'm' },
+      fetchFn: llmFetch,
+      now: () => NOW,
+    });
+    expect(result.tools).toEqual([]);
+    expect(result.postOverview).toEqual({
+      summary: 'O post mostra um fluxo de automação no WhatsApp com alto consumo de tokens.',
+      generatedByLlm: true,
+    });
+    void fetchFn;
+  });
+});

@@ -86,3 +86,36 @@ export const detectRepoHeaders = (text: string, limit = 3): { owner: string; nam
   }
   return found;
 };
+
+const OCR_REF_STOP = new Set([
+  ...GITHUB_RESERVED_OWNERS,
+  ...HEADER_STOP,
+  'input', 'output', 'true', 'false', 'yes', 'no', 'on', 'off', 'read', 'write',
+  'src', 'dist', 'lib', 'bin', 'usr', 'var', 'etc', 'tmp', 'home', 'root', 'null',
+  'assets', 'images', 'img', 'css', 'js', 'ts', 'docs', 'test', 'tests', 'public', 'static',
+  'node_modules', 'plugin', 'plugins', 'add', 'install', 'run', 'build', 'start', 'stop',
+  'client', 'server', 'frontend', 'backend', 'audio', 'video', 'text', 'json', 'yaml', 'html',
+  'tcp', 'udp', 'utf', 'iso', 'os', 'mac', 'win', 'linux', 'ios', 'android',
+  'pro', 'max', 'min', 'avg', 'sum', 'sec', 'hr', 'day', 'week', 'month', 'year',
+  'com', 'org', 'net', 'io', 'dev', 'fyi', 'reel', 'reels', 'tv', 'package', 'project',
+]);
+
+/**
+ * Compact "owner/repo" references without spaces read from OCR (e.g. `clipy-recorder/clipy`).
+ * Filters out URLs, paths and common word pairs; callers still validate via GitHub + README terms.
+ */
+export const detectOcrRepoRefs = (text: string, limit = 5): { owner: string; name: string }[] => {
+  const re = /(?<![\w./:@-])([A-Za-z0-9][A-Za-z0-9-]{1,38})\/([A-Za-z0-9][A-Za-z0-9._-]{1,99})(?![\w./-])/g;
+  const found: { owner: string; name: string }[] = [];
+  for (const m of text.matchAll(re)) {
+    const [, owner = '', rawName = ''] = m;
+    const name = rawName.replace(/[.]+$/, '');
+    if (!/[A-Za-z]/.test(owner) || !/[A-Za-z]/.test(name) || name.length < 2) continue;
+    if (OCR_REF_STOP.has(owner.toLowerCase()) || OCR_REF_STOP.has(name.toLowerCase())) continue;
+    if (!found.some((f) => f.owner.toLowerCase() === owner.toLowerCase() && f.name.toLowerCase() === name.toLowerCase())) {
+      found.push({ owner, name });
+    }
+    if (found.length >= limit) break;
+  }
+  return found;
+};

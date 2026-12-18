@@ -1,9 +1,9 @@
-import { detectLinks, detectRepoHeaders, extractHashtagHints } from './detect.js';
+import { detectLinks, detectOcrRepoRefs, detectRepoHeaders, extractHashtagHints } from './detect.js';
 import { extractMediaText, type MediaOptions } from './extract/media.js';
 import { fetchReelMetadata, type ExecFileFn } from './extract/reels.js';
 import { fitRepo } from './fit.js';
 import { createGitHubClient, type GitHubClient } from './github.js';
-import { extractToolMentions, summarizeReadme, type LlmConfig } from './llm.js';
+import { extractToolMentions, summarizePostOverview, summarizeReadme, type LlmConfig } from './llm.js';
 import { extractNameCandidates, nameMatches, type NameCandidate } from './names.js';
 import { hasProfileData } from './profile.js';
 import { digestReadme, sharedTerms } from './readme.js';
@@ -14,6 +14,7 @@ import type {
   EvaluationResult,
   Explanation,
   FetchFn,
+  PostOverview,
   Profile,
   RepoRef,
   ResolvedRepo,
@@ -92,10 +93,32 @@ const directFromText = async (text: string, ctx: Ctx, where?: string): Promise<R
   return dedupe(where ? repos.map((r) => ({ ...r, via: `${where} → ${r.via}`, evidence: [`link encontrado no ${where}`] })) : repos);
 };
 
-/** "owner / repo" read from the screen: kept only when the repo exists and its README matches the post. */
-const repoHeadersFromScreen = async (ocr: string, postText: string, ctx: Ctx): Promise<ResolvedRepo[]> => {
-  const accepted: ResolvedRepo[] = [];
+/** "owner / repo" or compact "owner/repo" read from the screen: kept only when the repo exists and its README matches the post. */
+const repoHeadersFromScreen = async (
+  ocr: string,
+  postText: string,
+  ctx: Ctx,
+  viaPrefix = 'tela',
+): Promise<ResolvedRepo[]> => {
+  const candidates: { owner: string; name: string; label: string }[] = [];
+  const seen = new Set<string>();
   for (const header of detectRepoHeaders(ocr)) {
+    const key = `${header.owner}/${header.name}`.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      candidates.push({ ...header, label: `"${header.owner} / ${header.name}"` });
+    }
+  }
+  for (const compact of detectOcrRepoRefs(ocr)) {
+    const key = `${compact.owner}/${compact.name}`.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      candidates.push({ ...compact, label: `"${compact.owner}/${compact.name}"` });
+    }
+  }
+
+  const accepted: ResolvedRepo[] = [];
+  for (const header of candidates) {
     const ref = { owner: header.owner, name: header.name };
     const readme = await readmeOf(ctx, ref);
     if (!readme) continue;
@@ -104,8 +127,8 @@ const repoHeadersFromScreen = async (ocr: string, postText: string, ctx: Ctx): P
     accepted.push({
       ...ref,
       confidence: 'high',
-      via: 'tela → github',
-      evidence: [`"${header.owner} / ${header.name}" na tela`, `README bate com o post em ${shared.length} termos (${shared.slice(0, 4).join(', ')})`],
+      via: `${viaPrefix} → github`,
+      evidence: [`${header.label} na ${viaPrefix}`, `README bate com o post em ${shared.length} termos (${shared.slice(0, 4).join(', ')})`],
     });
   }
   return accepted;
@@ -179,15 +202,22 @@ const selectNameHits = async (hits: NameHit[], ctx: Ctx): Promise<ResolvedRepo[]
 };
 
 /** Reels cascade, cheapest first; stops as soon as something solid is found. */
-const resolveReel = async (url: string, caption: string, author: string | undefined, ctx: Ctx): Promise<ResolvedRepo[]> => {
+const resolveReel = async (
+  url: string,
+  caption: string,
+  author: string | undefined,
+  ctx: Ctx,
+): Promise<{ repos: ResolvedRepo[]; transcript: string; ocr: string }> => {
   const exclude = author ? [author] : [];
 
   const fromCaptionLinks = await directFromText(caption, ctx);
-  if (fromCaptionLinks.length > 0) return fromCaptionLinks;
+  if (fromCaptionLinks.length > 0) return { repos: fromCaptionLinks, transcript: '', ocr: '' };
 
   const captionNames = extractNameCandidates([caption], exclude);
   const fromCaptionNames = await resolveByNames(captionNames, caption, ctx);
-  if (fromCaptionNames.some((r) => r.confidence === 'high')) return fromCaptionNames.filter((r) => r.confidence === 'high');
+  if (fromCaptionNames.some((r) => r.confidence === 'high')) {
+    return { repos: fromCaptionNames.filter((r) => r.confidence === 'high'), transcript: '', ocr: '' };
+  }
 
   let transcript = '';
   let ocr = '';
@@ -196,18 +226,21 @@ const resolveReel = async (url: string, caption: string, author: string | undefi
     ctx.warnings.push(...media.skipped.map((s) => `pulado: ${s}`));
     transcript = media.transcript;
     ocr = media.ocr;
-    const fromMediaLinks = await directFromText([transcript, ocr].join('\n'), ctx, 'vídeo');
-    if (fromMediaLinks.length > 0) return fromMediaLinks;
-    const fromScreen = await repoHeadersFromScreen(ocr, [caption, transcript, ocr].join('\n'), ctx);
-    if (fromScreen.length > 0) return fromScreen;
+    const fromTranscriptLinks = transcript ? await directFromText(transcript, ctx, 'vídeo') : [];
+    if (fromTranscriptLinks.length > 0) return { repos: fromTranscriptLinks, transcript, ocr };
+    const ocrWhere = media.source === 'image' ? 'imagem' : 'tela';
+    const fromOcrLinks = ocr ? await directFromText(ocr, ctx, ocrWhere) : [];
+    if (fromOcrLinks.length > 0) return { repos: fromOcrLinks, transcript, ocr };
+    const fromScreen = await repoHeadersFromScreen(ocr, [caption, transcript, ocr].join('\n'), ctx, ocrWhere);
+    if (fromScreen.length > 0) return { repos: fromScreen, transcript, ocr };
   }
 
   const allText = [caption, transcript, ocr].filter(Boolean).join('\n');
   if (transcript || ocr) {
     const fromAllNames = await resolveByNames(extractNameCandidates([caption, transcript, ocr], exclude), allText, ctx);
-    if (fromAllNames.length > 0) return fromAllNames;
+    if (fromAllNames.length > 0) return { repos: fromAllNames, transcript, ocr };
   } else if (fromCaptionNames.length > 0) {
-    return fromCaptionNames;
+    return { repos: fromCaptionNames, transcript, ocr };
   }
 
   if (ctx.deps.llm && ctx.deps.llm.provider !== 'none') {
@@ -218,7 +251,9 @@ const resolveReel = async (url: string, caption: string, author: string | undefi
         allText,
         ctx,
       );
-      if (fromLlm.length > 0) return fromLlm.map((r) => ({ ...r, confidence: 'low', via: r.via.replace(/^nome:/, 'ia:') }));
+      if (fromLlm.length > 0) {
+        return { repos: fromLlm.map((r) => ({ ...r, confidence: 'low', via: r.via.replace(/^nome:/, 'ia:') })), transcript, ocr };
+      }
     } catch (err) {
       ctx.warnings.push(`IA indisponível: ${(err as Error).message}`);
     }
@@ -240,7 +275,62 @@ const resolveReel = async (url: string, caption: string, author: string | undefi
     });
   }
   if (guesses.length === 0) ctx.warnings.push('não achei link, nome de ferramenta nem hashtag útil no post');
-  return dedupe(guesses);
+  return { repos: dedupe(guesses), transcript, ocr };
+};
+
+const truncateClean = (text: string, maxChars: number): string => {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxChars) return clean;
+  const cut = clean.lastIndexOf(' ', maxChars);
+  const head = (cut > Math.floor(maxChars * 0.5) ? clean.slice(0, cut) : clean.slice(0, maxChars)).replace(/[,:;.\-–—]+$/, '').trim();
+  return `${head}...`;
+};
+
+const cleanCaptionForOverview = (caption: string): string => {
+  const withoutHashtags = caption.replace(/(?:^|\s)#[\p{L}\p{N}_.-]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  return truncateClean(withoutHashtags, 420);
+};
+
+const cleanOcrForOverview = (ocr: string): string => {
+  const kept: string[] = [];
+  const seen = new Set<string>();
+  for (const rawLine of ocr.split('\n')) {
+    const line = rawLine.replace(/\s+/g, ' ').trim();
+    if (line.length < 4) continue;
+    const letters = (line.match(/\p{L}/gu) ?? []).length;
+    const alnum = (line.match(/[\p{L}\p{N}]/gu) ?? []).length;
+    if (letters < 3 || alnum / line.length < 0.5) continue;
+    const key = line.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      kept.push(line);
+    }
+  }
+  return truncateClean(kept.join(' · '), 420);
+};
+
+const buildPostOverview = async (
+  caption: string,
+  transcript: string,
+  ocr: string,
+  ctx: Ctx,
+): Promise<PostOverview | undefined> => {
+  if (ctx.deps.llm && ctx.deps.llm.provider !== 'none') {
+    const summary = await summarizePostOverview(ctx.deps.llm, { caption, transcript, ocr }, ctx.fetchFn).catch(() => null);
+    if (summary) return { summary, generatedByLlm: true };
+  }
+  const cleanedCaption = cleanCaptionForOverview(caption);
+  const cleanedTranscript = truncateClean(transcript, 300);
+  const cleanedOcr = cleanOcrForOverview(ocr);
+  if (cleanedCaption) {
+    return {
+      summary: cleanedCaption,
+      ...(cleanedCaption.length < 140 && cleanedTranscript ? { transcriptExcerpt: cleanedTranscript } : {}),
+    };
+  }
+  if (cleanedTranscript) return { summary: cleanedTranscript };
+  if (cleanedOcr) return { summary: cleanedOcr };
+  return undefined;
 };
 
 const explain = async (ref: RepoRef, description: string | null, ctx: Ctx): Promise<Explanation> => {
@@ -269,11 +359,16 @@ export const evaluateUrl = async (input: string, deps: EvaluateDeps = {}): Promi
 
   let source: SourceInfo = { kind: link.kind, url: link.url };
   let repos: ResolvedRepo[];
+  let postTranscript = '';
+  let postOcr = '';
 
   if (link.kind === 'instagram') {
     const reel = await fetchReelMetadata(link.url, deps.exec);
     source = { ...source, url: reel.url, author: reel.author, caption: reel.caption };
-    repos = await resolveReel(reel.url, reel.caption, reel.author, ctx);
+    const resolved = await resolveReel(reel.url, reel.caption, reel.author, ctx);
+    repos = resolved.repos;
+    postTranscript = resolved.transcript;
+    postOcr = resolved.ocr;
   } else {
     const resolved = await repoFromLink(link, fetchFn);
     if (!resolved) ctx.warnings.push(`não achei o repositório de ${link.id}`);
@@ -307,7 +402,20 @@ export const evaluateUrl = async (input: string, deps: EvaluateDeps = {}): Promi
     }
   }
 
-  return { input, source, tools, warnings: ctx.warnings, evaluatedAt: now().toISOString(), durationMs: Date.now() - started };
+  const postOverview =
+    link.kind === 'instagram' && tools.length === 0
+      ? await buildPostOverview(source.caption ?? '', postTranscript, postOcr, ctx)
+      : undefined;
+
+  return {
+    input,
+    source,
+    tools,
+    ...(postOverview ? { postOverview } : {}),
+    warnings: ctx.warnings,
+    evaluatedAt: now().toISOString(),
+    durationMs: Date.now() - started,
+  };
 };
 
 /** Small TTL cache so repeated links (common in groups) do not hit the APIs again. */
