@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { pathToFileURL } from 'node:url';
+import { appendDevpediaFooter, createDevpediaSync, devpediaConfigFromEnv, type DevpediaConfig } from './devpedia.js';
 import { detectLinks } from './detect.js';
 import { createCachedEvaluator, type EvaluateDeps } from './evaluate.js';
 import { mediaOptionsFromEnv } from './extract/media.js';
@@ -24,6 +25,8 @@ export interface ServerConfig {
   showVerdict: boolean;
   /** Free translation applied to the outgoing text only (never to the evaluation). */
   translate?: TranslateConfig;
+  /** Optional GitHub App integration to auto-publish evaluated tools to DevPedia. */
+  devpedia?: DevpediaConfig;
   deps?: EvaluateDeps;
 }
 
@@ -38,6 +41,7 @@ export const configFromEnv = (env: NodeJS.ProcessEnv = process.env): ServerConfi
   locale: resolveLocale(env.SOMMELIER_LOCALE),
   showVerdict: env.SOMMELIER_SHOW_VERDICT === 'true',
   translate: translateConfigFromEnv(env, resolveLocale(env.SOMMELIER_LOCALE)),
+  devpedia: devpediaConfigFromEnv(env),
 });
 
 const send = (res: ServerResponse, status: number, body: unknown): void => {
@@ -91,6 +95,7 @@ const publicJob = (job: Job) => ({
 
 export const createSommelierServer = (config: ServerConfig): Server => {
   const evaluate = createCachedEvaluator(config.deps);
+  const devpediaSync = config.devpedia ? createDevpediaSync(config.devpedia, config.deps?.fetchFn) : null;
   const queue = createJobQueue({
     concurrency: config.concurrency,
     maxQueued: 50,
@@ -98,7 +103,16 @@ export const createSommelierServer = (config: ServerConfig): Server => {
     run: async (job) => {
       const result = await evaluate(job.url);
       const message = await translateMessage(result, config.translate, config.deps?.fetchFn);
-      return { result, text: renderText(message, config.locale, { showVerdict: config.showVerdict }) };
+      let text = renderText(message, config.locale, { showVerdict: config.showVerdict });
+      if (devpediaSync) {
+        try {
+          const synced = await devpediaSync.sync(result);
+          text = appendDevpediaFooter(text, synced);
+        } catch (err) {
+          logger.warn('devpedia sync failed', { jobId: job.id, err: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      return { result, text };
     },
     onFinished: async (job) => {
       if (!job.callbackUrl) return;
