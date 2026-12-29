@@ -45,8 +45,14 @@ describe('HTTP API', () => {
 
   it('validates input', async () => {
     const base = await listen(makeApi());
-    const bad = await fetch(`${base}/evaluations`, { method: 'POST', headers: auth, body: JSON.stringify({ url: 'https://example.com' }) });
-    expect(bad.status).toBe(422);
+    const badScheme = await fetch(`${base}/evaluations`, { method: 'POST', headers: auth, body: JSON.stringify({ url: 'ftp://example.com' }) });
+    expect(badScheme.status).toBe(422);
+    const badSsrfTarget = await fetch(`${base}/evaluations`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ url: 'http://127.0.0.1:8080/admin' }),
+    });
+    expect(badSsrfTarget.status).toBe(422);
     const ssrf = await fetch(`${base}/evaluations`, {
       method: 'POST',
       headers: auth,

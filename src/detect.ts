@@ -100,6 +100,47 @@ const OCR_REF_STOP = new Set([
   'com', 'org', 'net', 'io', 'dev', 'fyi', 'reel', 'reels', 'tv', 'package', 'project',
 ]);
 
+const KNOWN_LINK_HOSTS = new Set([
+  'github.com',
+  'www.github.com',
+  'npmjs.com',
+  'www.npmjs.com',
+  'pypi.org',
+  'www.pypi.org',
+  'instagram.com',
+  'www.instagram.com',
+]);
+
+const HTTP_URL_RE = /https?:\/\/[^\s<>"{}|\\^`[\]]+/gi;
+const TRAILING_PUNCT_RE = /[.,;:!?)"'»]+$/;
+
+/**
+ * Extracts HTTP(S) URLs pointing to external sites (landing pages, SPAs, docs),
+ * excluding GitHub, npm, PyPI and Instagram hosts already handled by Layer 1/2.
+ */
+export const detectWebUrls = (text: string): string[] => {
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  for (const m of text.matchAll(HTTP_URL_RE)) {
+    const raw = m[0].replace(TRAILING_PUNCT_RE, '');
+    let parsed: URL;
+    try {
+      parsed = new URL(raw);
+    } catch {
+      continue;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+    const host = parsed.hostname.toLowerCase();
+    if (KNOWN_LINK_HOSTS.has(host)) continue;
+    const normalized = parsed.toString();
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      urls.push(normalized);
+    }
+  }
+  return urls;
+};
+
 /**
  * Compact "owner/repo" references without spaces read from OCR (e.g. `clipy-recorder/clipy`).
  * Filters out URLs, paths and common word pairs; callers still validate via GitHub + README terms.

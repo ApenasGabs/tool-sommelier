@@ -22,8 +22,9 @@ With `SOMMELIER_LOCALE=pt-BR` the README excerpts are translated by a free trans
    and the README shares enough terms; the video is not even downloaded
 3. Links **spoken** (local `whisper.cpp`) or **shown on screen** (`tesseract` OCR on frames)
 4. Tool names in caption + transcript + OCR → same README cross-check
-5. *(optional)* LLM extracts tool names → same cross-check → low confidence, marked `ia:`
-6. Specific hashtags → GitHub search → low confidence
+5. *(optional Tier-3)* For public HTTP(S) landing pages / SPAs (`BROWSER_USE_WORKER_URL`), calls `POST ${BROWSER_USE_WORKER_URL}/extract-page` only when earlier deterministic layers found no repository, feeding rendered `links` + `title` + `text` back into `detectLinks` / `extractNameCandidates` (with SSRF protection and strict respect for `blocked_hint`, never bypassing CAPTCHAs)
+6. *(optional)* LLM extracts tool names → same cross-check → low confidence, marked `ia:`
+7. Specific hashtags → GitHub search → low confidence
 
 "Comment X and I'll DM you the link" posts usually still name the tool somewhere, and step 2/4 catch them.
 Every step reports what was skipped (missing binary, no model, download blocked) instead of failing.
@@ -38,7 +39,7 @@ Every step reports what was skipped (missing binary, no model, download blocked)
 | Fit with your projects (language, topics, dependencies) | your profile YAML → [`src/fit.ts`](src/fit.ts) |
 | Verdict 🟢 worth trying / 🟡 caveats / 🔴 hype or abandoned | [`src/verdict.ts`](src/verdict.ts) |
 
-Supported links: Instagram Reels/posts, GitHub repositories, npm packages, PyPI packages. A post can mention several tools (up to 5 are evaluated).
+Supported links: Instagram Reels/posts, GitHub repositories, npm packages, PyPI packages, and public HTTP(S) tool landing pages (when `BROWSER_USE_WORKER_URL` is configured). A post can mention several tools (up to 5 are evaluated).
 When a Reels caption has no link, specific hashtags are used as a search hint and the result is marked as a **best guess**.
 
 ## Quick start (CLI)
@@ -109,7 +110,8 @@ if (!verifySignature(rawBody, req.headers['x-sommelier-signature'], process.env.
 ## Configuration
 
 See [`.env.example`](.env.example): `PORT`, `SOMMELIER_API_TOKEN`, `SOMMELIER_WEBHOOK_SECRET`, `SOMMELIER_CALLBACK_ALLOWLIST`,
-`SOMMELIER_CONCURRENCY`, `SOMMELIER_LOCALE` (`pt-BR`/`en`), `SOMMELIER_PROFILE`, `GITHUB_TOKEN`, `YTDLP_PATH`, `YTDLP_COOKIES`.
+`SOMMELIER_CONCURRENCY`, `SOMMELIER_LOCALE` (`pt-BR`/`en`), `SOMMELIER_PROFILE`, `GITHUB_TOKEN`, `YTDLP_PATH`, `YTDLP_COOKIES`,
+`BROWSER_USE_WORKER_URL` (optional Tier-3 worker base URL exposing `POST /extract-page` for SPA landing pages), `BROWSER_USE_WORKER_TIMEOUT_MS`.
 
 ## Integrations
 

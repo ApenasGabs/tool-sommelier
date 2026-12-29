@@ -1,5 +1,7 @@
 export type LinkKind = 'github' | 'instagram' | 'npm' | 'pypi';
 
+export type SourceKind = LinkKind | 'web';
+
 export interface DetectedLink {
   kind: LinkKind;
   url: string;
@@ -104,7 +106,7 @@ export interface ToolEvaluation {
 }
 
 export interface SourceInfo {
-  kind: LinkKind;
+  kind: SourceKind;
   url: string;
   author?: string;
   caption?: string;

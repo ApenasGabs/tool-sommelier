@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectLinks, detectOcrRepoRefs, detectRepoHeaders, extractHashtagHints } from '../src/detect.js';
+import { detectLinks, detectOcrRepoRefs, detectRepoHeaders, detectWebUrls, extractHashtagHints } from '../src/detect.js';
 
 describe('detectLinks', () => {
   it('detects github, instagram, npm and pypi links and dedupes', () => {
@@ -44,5 +44,14 @@ describe('detectOcrRepoRefs', () => {
   it('detects compact owner/repo in OCR while ignoring URLs and common word pairs', () => {
     const text = '/plugin marketplace add clipy-recorder/clipy\nExplore it here: https://osp.fyi/happier\ninput/output';
     expect(detectOcrRepoRefs(text)).toEqual([{ owner: 'clipy-recorder', name: 'clipy' }]);
+  });
+});
+
+describe('detectWebUrls', () => {
+  it('extracts external HTTP(S) URLs while excluding GitHub, npm, PyPI and Instagram', () => {
+    const text =
+      'Veja https://cool-tool.dev/docs, https://acme.github.io/site/ e https://github.com/acme/tool ' +
+      'https://www.npmjs.com/package/zod https://pypi.org/project/httpx/ https://www.instagram.com/reel/AbC123/';
+    expect(detectWebUrls(text)).toEqual(['https://cool-tool.dev/docs', 'https://acme.github.io/site/']);
   });
 });
