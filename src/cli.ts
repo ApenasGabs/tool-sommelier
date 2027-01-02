@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { writeFile } from 'node:fs/promises';
 import { evaluateUrl, UnsupportedInputError } from './evaluate.js';
+import { browserPageOptionsFromEnv } from './extract/browserPage.js';
 import { mediaOptionsFromEnv } from './extract/media.js';
 import { llmConfigFromEnv } from './llm.js';
 import { translateConfigFromEnv, translateMessage } from './translate.js';
@@ -12,9 +13,9 @@ const USAGE = `Usage:
   sommelier evaluate <url> [--json] [--verdict] [--profile <file.yml>] [--locale pt-BR|en]
   sommelier profile generate --user <github-user> [--months 12] [--out profile.yml]
 
-Supported links: Instagram Reels/posts, GitHub repos, npm and PyPI packages.
+Supported links: Instagram Reels/posts, GitHub repos, npm and PyPI packages, or public HTTP(S) tool pages.
 Env: GITHUB_TOKEN, SOMMELIER_PROFILE, SOMMELIER_LOCALE, YTDLP_PATH, YTDLP_COOKIES,
-     WHISPER_MODEL, TESSERACT_LANG, SOMMELIER_LLM (none|gemini|groq|ollama)`;
+     WHISPER_MODEL, TESSERACT_LANG, BROWSER_USE_WORKER_URL, SOMMELIER_LLM (none|gemini|groq|ollama)`;
 
 const flagValue = (args: string[], name: string): string | undefined => {
   const i = args.indexOf(name);
@@ -50,7 +51,12 @@ const run = async (argv: string[]): Promise<number> => {
   const profile = await loadProfile(flagValue(argv, '--profile') ?? process.env.SOMMELIER_PROFILE);
   const locale = resolveLocale(flagValue(argv, '--locale') ?? process.env.SOMMELIER_LOCALE);
   try {
-    const result = await evaluateUrl(url, { profile, media: mediaOptionsFromEnv(), llm: llmConfigFromEnv() });
+    const result = await evaluateUrl(url, {
+      profile,
+      media: mediaOptionsFromEnv(),
+      browserPage: browserPageOptionsFromEnv(),
+      llm: llmConfigFromEnv(),
+    });
     if (argv.includes('--json')) {
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
       return 0;

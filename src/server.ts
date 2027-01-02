@@ -2,8 +2,9 @@ import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { appendDevpediaFooter, createDevpediaSync, devpediaConfigFromEnv, type DevpediaConfig } from './devpedia.js';
-import { detectLinks } from './detect.js';
+import { detectLinks, detectWebUrls } from './detect.js';
 import { createCachedEvaluator, type EvaluateDeps } from './evaluate.js';
+import { browserPageOptionsFromEnv, isPublicHttpUrl } from './extract/browserPage.js';
 import { mediaOptionsFromEnv } from './extract/media.js';
 import { createJobQueue, QueueFullError, type Job } from './jobs.js';
 import { llmConfigFromEnv } from './llm.js';
@@ -136,8 +137,10 @@ export const createSommelierServer = (config: ServerConfig): Server => {
     if (req.method === 'POST' && url.pathname === '/evaluations') {
       const body = await readJson(req);
       const input = typeof body.url === 'string' ? body.url.trim() : '';
-      if (!input || detectLinks(input).length === 0) {
-        throw new HttpError(422, 'Campo "url" ausente ou não suportado (Instagram, GitHub, npm ou PyPI).');
+      const hasKnownLink = detectLinks(input).length > 0;
+      const webUrl = !hasKnownLink ? detectWebUrls(input)[0] : undefined;
+      if (!input || (!hasKnownLink && (!webUrl || !isPublicHttpUrl(webUrl)))) {
+        throw new HttpError(422, 'Campo "url" ausente ou não suportado (Instagram, GitHub, npm, PyPI ou URL HTTP(S) pública).');
       }
       const callbackUrl = typeof body.callbackUrl === 'string' && body.callbackUrl.trim() ? body.callbackUrl.trim() : undefined;
       if (callbackUrl && !isCallbackAllowed(callbackUrl, config.callbackAllowlist)) {
@@ -190,7 +193,15 @@ const main = async (): Promise<void> => {
   if (config.callbackAllowlist.length === 0) {
     logger.warn('SOMMELIER_CALLBACK_ALLOWLIST is empty: any callback host is accepted');
   }
-  createSommelierServer({ ...config, deps: { profile, media: mediaOptionsFromEnv(), llm: llmConfigFromEnv() } }).listen(port, () => {
+  createSommelierServer({
+    ...config,
+    deps: {
+      profile,
+      media: mediaOptionsFromEnv(),
+      browserPage: browserPageOptionsFromEnv(),
+      llm: llmConfigFromEnv(),
+    },
+  }).listen(port, () => {
     logger.info('listening', { port });
   });
 };

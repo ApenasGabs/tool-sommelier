@@ -92,6 +92,7 @@ describe('evaluateUrl', () => {
   });
 
   it('rejects unsupported urls', async () => {
-    await expect(evaluateUrl('https://example.com', { github: fakeGithub() })).rejects.toBeInstanceOf(UnsupportedInputError);
+    await expect(evaluateUrl('ftp://example.com', { github: fakeGithub() })).rejects.toBeInstanceOf(UnsupportedInputError);
+    await expect(evaluateUrl('https://github.com/topics/react', { github: fakeGithub() })).rejects.toBeInstanceOf(UnsupportedInputError);
   });
 });

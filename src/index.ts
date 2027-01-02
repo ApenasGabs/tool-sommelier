@@ -1,5 +1,11 @@
-export { detectLinks, extractHashtagHints } from './detect.js';
+export { detectLinks, detectWebUrls, extractHashtagHints } from './detect.js';
 export { evaluateUrl, createCachedEvaluator, UnsupportedInputError } from './evaluate.js';
+export {
+  extractBrowserPage,
+  browserPageOptionsFromEnv,
+  validatePublicHttpUrl,
+  isPublicHttpUrl,
+} from './extract/browserPage.js';
 export { createGitHubClient } from './github.js';
 export { scoreRepo, THRESHOLDS } from './score.js';
 export { fitRepo, FIT_WEIGHTS } from './fit.js';

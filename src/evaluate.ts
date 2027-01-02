@@ -1,4 +1,5 @@
-import { detectLinks, detectOcrRepoRefs, detectRepoHeaders, extractHashtagHints } from './detect.js';
+import { detectLinks, detectOcrRepoRefs, detectRepoHeaders, detectWebUrls, extractHashtagHints } from './detect.js';
+import { browserPageOptionsFromEnv, extractBrowserPage, type BrowserPageOptions } from './extract/browserPage.js';
 import { extractMediaText, type MediaOptions } from './extract/media.js';
 import { fetchReelMetadata, type ExecFileFn } from './extract/reels.js';
 import { fitRepo } from './fit.js';
@@ -41,6 +42,8 @@ export interface EvaluateDeps {
   profile?: Profile;
   /** Transcription/OCR fallback for Reels; `false` or undefined disables it. */
   media?: MediaOptions | false;
+  /** Optional Tier-3 browser-use-worker fallback for non-GitHub/npm/PyPI pages; `false` disables it. */
+  browserPage?: BrowserPageOptions | false;
   /** Optional LLM: tool names as a last resort and a pt-BR README summary. */
   llm?: LlmConfig;
   now?: () => Date;
@@ -201,6 +204,28 @@ const selectNameHits = async (hits: NameHit[], ctx: Ctx): Promise<ResolvedRepo[]
   return guess ? [strip(guess)] : [];
 };
 
+/** Tier-3 deterministic extraction for public non-GitHub/npm/PyPI pages via browser-use-worker. */
+const resolveFromBrowserPage = async (url: string, ctx: Ctx): Promise<{ repos: ResolvedRepo[]; blocked: boolean }> => {
+  if (ctx.deps.browserPage === false) {
+    ctx.warnings.push('camada 3 (browser-use-worker) desabilitada');
+    return { repos: [], blocked: false };
+  }
+  const page = await extractBrowserPage(url, ctx.deps.browserPage ?? browserPageOptionsFromEnv(), ctx.fetchFn);
+  if (page.warning) ctx.warnings.push(page.warning);
+  if (!page.ok) return { repos: [], blocked: page.skippedReason === 'blocked' };
+
+  const linksText = page.links.map((l) => [l.href, l.text].filter(Boolean).join(' ')).join('\n');
+  const directSource = [page.finalUrl ?? '', linksText, page.text].filter(Boolean).join('\n');
+  const directRepos = await directFromText(directSource, ctx, 'site');
+  if (directRepos.length > 0) return { repos: directRepos, blocked: false };
+
+  const linkLabels = page.links.map((l) => l.text).filter(Boolean).join('\n');
+  const sources = [page.title, linkLabels, page.text].filter(Boolean);
+  const postText = [page.title, page.text].filter(Boolean).join('\n');
+  const byNames = await resolveByNames(extractNameCandidates(sources), postText, ctx);
+  return { repos: byNames, blocked: false };
+};
+
 /** Reels cascade, cheapest first; stops as soon as something solid is found. */
 const resolveReel = async (
   url: string,
@@ -241,6 +266,11 @@ const resolveReel = async (
     if (fromAllNames.length > 0) return { repos: fromAllNames, transcript, ocr };
   } else if (fromCaptionNames.length > 0) {
     return { repos: fromCaptionNames, transcript, ocr };
+  }
+
+  for (const webUrl of detectWebUrls(allText).slice(0, 2)) {
+    const { repos: pageRepos } = await resolveFromBrowserPage(webUrl, ctx);
+    if (pageRepos.length > 0) return { repos: pageRepos, transcript, ocr };
   }
 
   if (ctx.deps.llm && ctx.deps.llm.provider !== 'none') {
@@ -353,26 +383,33 @@ export const evaluateUrl = async (input: string, deps: EvaluateDeps = {}): Promi
   const ctx: Ctx = { deps, fetchFn, github, warnings: [], readmes: new Map() };
 
   const link = detectLinks(input)[0];
-  if (!link) {
-    throw new UnsupportedInputError('URL não suportada. Envie um link de Instagram (Reels/post), GitHub, npm ou PyPI.');
+  const webUrl = !link ? detectWebUrls(input)[0] : undefined;
+  if (!link && !webUrl) {
+    throw new UnsupportedInputError('URL não suportada. Envie um link de Instagram (Reels/post), GitHub, npm, PyPI ou página web HTTP(S).');
   }
 
-  let source: SourceInfo = { kind: link.kind, url: link.url };
+  let source: SourceInfo = link ? { kind: link.kind, url: link.url } : { kind: 'web', url: webUrl! };
   let repos: ResolvedRepo[];
   let postTranscript = '';
   let postOcr = '';
 
-  if (link.kind === 'instagram') {
+  if (link?.kind === 'instagram') {
     const reel = await fetchReelMetadata(link.url, deps.exec);
     source = { ...source, url: reel.url, author: reel.author, caption: reel.caption };
     const resolved = await resolveReel(reel.url, reel.caption, reel.author, ctx);
     repos = resolved.repos;
     postTranscript = resolved.transcript;
     postOcr = resolved.ocr;
-  } else {
+  } else if (link) {
     const resolved = await repoFromLink(link, fetchFn);
     if (!resolved) ctx.warnings.push(`não achei o repositório de ${link.id}`);
     repos = resolved ? [resolved] : [];
+  } else {
+    const { repos: pageRepos, blocked } = await resolveFromBrowserPage(webUrl!, ctx);
+    repos = pageRepos;
+    if (!blocked && repos.length === 0 && ctx.warnings.length === 0) {
+      ctx.warnings.push('não achei link ou repositório GitHub na página');
+    }
   }
 
   if (repos.length > MAX_TOOLS) {
@@ -403,7 +440,7 @@ export const evaluateUrl = async (input: string, deps: EvaluateDeps = {}): Promi
   }
 
   const postOverview =
-    link.kind === 'instagram' && tools.length === 0
+    link?.kind === 'instagram' && tools.length === 0
       ? await buildPostOverview(source.caption ?? '', postTranscript, postOcr, ctx)
       : undefined;
 
@@ -422,7 +459,7 @@ export const evaluateUrl = async (input: string, deps: EvaluateDeps = {}): Promi
 export const createCachedEvaluator = (deps: EvaluateDeps = {}, ttlMs = 6 * 60 * 60 * 1000) => {
   const cache = new Map<string, { at: number; result: EvaluationResult }>();
   return async (input: string): Promise<EvaluationResult> => {
-    const key = detectLinks(input)[0]?.url ?? input;
+    const key = detectLinks(input)[0]?.url ?? detectWebUrls(input)[0] ?? input;
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < ttlMs) return hit.result;
     const result = await evaluateUrl(input, deps);
